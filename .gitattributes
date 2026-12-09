@@ -1,0 +1,14 @@
+# Metin dosyalari depoda ve calisma kopyasinda LF kalir (bash betikleri CRLF ile bozulur).
+* text=auto eol=lf
+*.sh text eol=lf
+*.py text eol=lf
+*.md text eol=lf
+*.json text eol=lf
+
+# Test referanslari: bayt bayt korunur (kararlar.csv cp1254 + CRLF olarak uretiliyor)
+*.csv -text
+
+# Ikili dosyalar
+*.xlsx binary
+*.sav binary
+*.spv binary

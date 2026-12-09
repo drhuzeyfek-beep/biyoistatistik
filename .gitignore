@@ -1,0 +1,9 @@
+# Python
+__pycache__/
+*.pyc
+
+# Isletim sistemi / editor
+Thumbs.db
+Desktop.ini
+.DS_Store
+.vscode/

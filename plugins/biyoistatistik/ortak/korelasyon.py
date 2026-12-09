@@ -1,0 +1,260 @@
+# -*- coding: utf-8 -*-
+# Sayisal degisken ciftleri arasi korelasyon: Pearson (ciftteki iki degisken de normal ve n>=ESIK_N) ya da Spearman.
+# Varsayilan: tablodaki degerler SPSS ciktisindan (OXML) alinir; SPSS'in vermedigi degerler Python'dan gelir.
+# --dogrula: her sayi Python'da bagimsiz hesaplanir ve SPSS ciktisiyla karsilastirilir (uyumsuzlukta tablo yazilmaz).
+# Eksik veri: korelasyonlar her ciftte iki degiskenin de dolu oldugu olgularla (PAIRWISE);
+#             Shapiro-Wilk her degiskenin kendi dolu olgulariyla (EXAMINE /MISSING PAIRWISE).
+# Kullanim: spss_py.sh korelasyon.py temiz.sav plan.json cikti_klasoru [--degiskenler a,b,c] [--dogrula]
+# Cikis kodlari: 0 basarili, 1 dogrulama basarisiz, 2 kullanim/veri hatasi, 3 SPSS Python yok (spss_py.sh).
+import sys, os, io, json, math, locale, argparse, itertools
+from collections import Counter
+import xml.etree.ElementTree as ET
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from normallik import shapiro  # Royston, SPSS ile ayni yaklasim
+from istat import t_p2, holm
+ESIK_N = 10   # cift basina n bu degerin altindaysa normallige bakilmadan Spearman
+ALFA = 0.05
+
+ap = argparse.ArgumentParser(description='Sayisal degisken ciftleri icin Pearson/Spearman korelasyonu')
+ap.add_argument('sav'); ap.add_argument('plan'); ap.add_argument('out')
+ap.add_argument('--degiskenler', default=None, help='virgulle ayrilmis SPSS adlari (varsayilan: plandaki tum sayisal degiskenler)')
+ap.add_argument('--dogrula', action='store_true')
+A = ap.parse_args()  # kullanim hatasinda argparse 2 ile cikar
+DOGRULA = A.dogrula
+sav, planf, out = [os.path.abspath(x) for x in (A.sav, A.plan, A.out)]
+plan = json.load(io.open(planf, encoding='utf-8'))
+locale.setlocale(locale.LC_ALL, 'English_United States.1252')
+import spss
+try:
+    spss.Submit("SET LOCALE='English_United States.1252'.")
+except Exception as e:
+    print('locale bootstrap:', e)
+
+def q(s):
+    return "'" + str(s).replace("'", "''") + "'"
+
+# ---------------- matematik (SciPy yok) ----------------
+def pearson(x, y):
+    # Doner: (r, iki yonlu p) ya da None (n<3 veya sabit degisken). p: t = r*sqrt((n-2)/(1-r^2)), df=n-2
+    n = len(x)
+    if n < 3: return None
+    mx, my = sum(x) / n, sum(y) / n
+    sxx = sum((a - mx) ** 2 for a in x); syy = sum((b - my) ** 2 for b in y)
+    if sxx <= 0 or syy <= 0: return None
+    r = sum((a - mx) * (b - my) for a, b in zip(x, y)) / math.sqrt(sxx * syy)
+    r = max(-1.0, min(1.0, r))
+    if abs(r) >= 1.0: return r, 0.0
+    return r, t_p2(r * math.sqrt((n - 2) / (1 - r * r)), n - 2)
+
+def sira(v):
+    # ortalama sira (baglar ortalama sira alir); Spearman = siralarda Pearson, SPSS NONPAR CORR ile ayni
+    idx = sorted(range(len(v)), key=lambda i: v[i]); r = [0.0] * len(v); i = 0
+    while i < len(idx):
+        j = i
+        while j + 1 < len(idx) and v[idx[j + 1]] == v[idx[i]]: j += 1
+        for k in range(i, j + 1): r[idx[k]] = (i + j) / 2.0 + 1
+        i = j + 1
+    return r
+
+def degisken_var(v): return len(v) >= 2 and max(v) > min(v)
+
+# ---------------- veri ----------------
+spss.Submit('SET OLANG=ENGLISH DECIMAL=DOT TVARS=NAMES TNUMBERS=VALUES.\nGET FILE=%s.' % q(sav.replace(os.sep, '/')))
+if os.environ.get('BIYO_AYRINTI') != '1':
+    spss.SetOutput('OFF')  # OXML dosyalari yazilmaya devam eder; ayrinti icin BIYO_AYRINTI=1
+ADLAR = [spss.GetVariableName(i) for i in range(spss.GetVariableCount())]
+PD = {d['spss_ad']: d for d in plan.get('degiskenler', []) if isinstance(d, dict) and d.get('spss_ad')}
+if A.degiskenler:
+    DEG = list(dict.fromkeys(x.strip() for x in A.degiskenler.split(',') if x.strip()))
+    yok = [v for v in DEG if v not in ADLAR]
+    if yok:
+        print('DURDURULDU: veri dosyasinda bulunamayan degisken(ler): %s' % ', '.join(yok)); sys.exit(2)
+else:
+    DEG = [v for v, d in PD.items() if d.get('tip') == 'sayisal' and v in ADLAR]
+if len(DEG) < 2:
+    print('DURDURULDU: korelasyon icin en az iki sayisal degisken gerekir (bulunan: %s)' % (', '.join(DEG) or 'yok')); sys.exit(2)
+METIN = [v for v in DEG if spss.GetVariableType(ADLAR.index(v)) != 0]
+if METIN:
+    print('DURDURULDU: metin (string) olarak kayitli degisken(ler): %s. Korelasyon sayisal degisken bekler; temiz.sav eski bir '
+          'surumle uretilmis olabilir. /biyoistatistik:veri-temizle yeniden calistirilmali.' % ', '.join(METIN)); sys.exit(2)
+kat = [v for v in DEG if PD.get(v, {}).get('tip') == 'kategorik']
+if kat:
+    print('Not: planda kategorik olarak isaretli degisken(ler) korelasyona alindi: %s' % ', '.join(kat))
+
+def et(v):
+    d = PD.get(v, {})
+    return next((d[k].strip() for k in ('etiket', 'baslik', 'label') if isinstance(d.get(k), str) and d[k].strip()), v)
+
+cur = spss.Cursor([ADLAR.index(v) for v in DEG], accessType='r'); rows = cur.fetchall(); cur.close()
+kol = {v: [r[i] for r in rows] for i, v in enumerate(DEG)}
+
+# ---------------- SPSS calistirma ve OXML okuma ----------------
+os.makedirs(out, exist_ok=True)
+import spv
+SPV = spv.baslat(out)
+NS = '{http://www.ibm.com/software/analytics/spss/xml/oms}'
+def calistir(ad, komutlar):
+    f = os.path.join(out, ad + '.xml').replace(os.sep, '/')
+    spss.Submit('\n'.join(["OMS /SELECT TABLES /DESTINATION FORMAT=OXML OUTFILE=%s /TAG='k'." % q(f)] + komutlar + ["OMSEND TAG=['k']."]))
+    H = []
+    def gez(el, cmd, st, yol):
+        t = el.tag.replace(NS, '')
+        if t == 'command': cmd = el.get('command')
+        if t == 'pivotTable': st = el.get('subType')
+        if t in ('dimension', 'category', 'group'):
+            yol = yol + [(el.get('text') or '').strip()]
+        if t == 'cell':
+            n = el.get('number')
+            H.append((cmd, st, yol, float(n) if n not in (None, '') else None)); return
+        for ch in el: gez(ch, cmd, st, yol)
+    gez(ET.parse(f).getroot(), None, None, [])
+    return H
+
+def bul_tam(H, st, *metin):
+    # Hucre yolundaki etiketler metinleri TAM olarak (tekrar sayisiyla) icermeli. Tekrar sayimi,
+    # degisken adi istatistik etiketiyle ayni oldugunda (or. degisken 'N') yanlis hucreyi onler.
+    ist = Counter(metin)
+    for cmd, s, yol, n in H:
+        if st and (s or '').lower() != st.lower(): continue
+        c = Counter(yol)
+        if n is not None and all(c[m] >= k for m, k in ist.items()): return n
+    return None
+
+UYUM = []
+YEDEK = []  # varsayilan kipte SPSS ciktisinda bulunamayip Python'dan alinan degerler
+def kontrol(ne, py, sp, tol):
+    # Varsayilan: SPSS degeri; SPSS vermezse Python degeri (YEDEK'e kaydedilir).
+    # --dogrula: Python ile SPSS karsilastirilir; tabloya yine SPSS degeri yazilir (iki kipte ayni tablo).
+    if not DOGRULA:
+        if sp is None and py is not None: YEDEK.append(ne)
+        return py if sp is None else sp
+    if sp is None and py is None: return None
+    if sp is None:
+        UYUM.append((ne, py, None, 'SPSS_YOK')); return py
+    if py is None:
+        UYUM.append((ne, None, sp, 'PY_YOK')); return sp
+    UYUM.append((ne, py, sp, 'OK' if abs(py - sp) <= tol else 'UYUMSUZ'))
+    return sp
+
+# ---------------- normallik (Shapiro-Wilk) ----------------
+Hn = calistir('normallik', ['EXAMINE VARIABLES=%s /PLOT NPPLOT /STATISTICS NONE /MISSING PAIRWISE.' % ' '.join(DEG)])
+SW = {}
+for v in DEG:
+    x = [a for a in kol[v] if a is not None]
+    py = shapiro(x) if len(x) >= 3 and degisken_var(x) else None
+    W = kontrol(v + '.sw_W', py[0] if py else None, bul_tam(Hn, 'Tests of Normality', v, 'Shapiro-Wilk', 'Statistic'), 5e-4)
+    p = kontrol(v + '.sw_p', py[1] if py else None, bul_tam(Hn, 'Tests of Normality', v, 'Shapiro-Wilk', 'Sig.'), 1e-3)
+    SW[v] = {'etiket': et(v), 'n': len(x), 'W': W, 'p': p, 'sabit': len(x) >= 2 and not degisken_var(x)}
+def normal(v): return SW[v]['p'] is not None and SW[v]['p'] >= ALFA
+
+# ---------------- korelasyonlar ----------------
+Hp = calistir('pearson', ['CORRELATIONS /VARIABLES=%s /PRINT=TWOTAIL NOSIG /MISSING=PAIRWISE.' % ' '.join(DEG)])
+Hs = calistir('spearman', ['NONPAR CORR /VARIABLES=%s /PRINT=SPEARMAN TWOTAIL NOSIG /MISSING=PAIRWISE.' % ' '.join(DEG)])
+CIFT = []
+for a, b in itertools.combinations(DEG, 2):
+    ix = [i for i in range(len(rows)) if kol[a][i] is not None and kol[b][i] is not None]
+    x = [kol[a][i] for i in ix]; y = [kol[b][i] for i in ix]; n = len(ix)
+    R = {'a': a, 'b': b, 'etiket': et(a) + ' – ' + et(b), 'n': n}
+    R['gecerli'] = n >= 3 and degisken_var(x) and degisken_var(y)
+    if not R['gecerli']:
+        R.update(test=None, r=None, p=None, neden='n<3' if n < 3 else 'sabit degisken')
+        CIFT.append(R); continue
+    R['test'] = 'P' if n >= ESIK_N and normal(a) and normal(b) else 'S'
+    R['neden'] = ('n<%d' % ESIK_N) if n < ESIK_N else (None if R['test'] == 'P' else 'normal dagilim yok')
+    py = pearson(x, y) if R['test'] == 'P' else pearson(sira(x), sira(y))
+    H, lab = (Hp, 'Pearson Correlation') if R['test'] == 'P' else (Hs, 'Correlation Coefficient')
+    k = '%s~%s' % (a, b)
+    R['r'] = kontrol(k + '.r', py[0] if py else None, bul_tam(H, 'Correlations', a, b, lab), 5e-4)
+    R['p'] = kontrol(k + '.p', py[1] if py else None, bul_tam(H, 'Correlations', a, b, 'Sig. (2-tailed)'), 1e-3)
+    nn = kontrol(k + '.n', float(n), bul_tam(H, 'Correlations', a, b, 'N'), 0.5)
+    R['n'] = int(round(nn)) if nn is not None else n
+    CIFT.append(R)
+ph = holm([R['p'] if R['test'] else None for R in CIFT])
+for R, h in zip(CIFT, ph): R['p_holm'] = h
+kotu = sum(1 for x in UYUM if x[3] != 'OK')
+
+# ---------------- tablo ----------------
+def fp(p): return '–' if p is None else ('<0.001' if p < 0.001 else '%.3f' % p)
+def fpn(p): return 'p<0.001' if p < 0.001 else 'p=%.3f' % p
+ISA = {'P': 'ᵃ', 'S': 'ᵇ'}
+L = ['| Değişken çifti | n | Katsayı | p |', '|---|---|---|---|']
+for R in CIFT:
+    if R['test'] is None or R['r'] is None:
+        L.append('| %s | %d | – | – |' % (R['etiket'], R['n']))
+    else:
+        L.append('| %s | %d | %.3f | %s%s |' % (R['etiket'], R['n'], R['r'], fp(R['p']), ISA[R['test']]))
+ALT = []
+if any(R['test'] == 'P' for R in CIFT): ALT.append('ᵃ Pearson korelasyon katsayısı (r).')
+if any(R['test'] == 'S' for R in CIFT): ALT.append('ᵇ Spearman sıra korelasyon katsayısı (ρ).')
+ALT.append('Korelasyonlar her değişken çiftinde iki değişkenin de dolu olduğu olgularla hesaplanmıştır (n). '
+           'p değerleri iki yönlüdür ve çoklu karşılaştırma için düzeltilmemiştir.')
+if any(R['test'] is None or R['r'] is None for R in CIFT):
+    ALT.append('–: hesaplanamadı (çiftte 3\'ten az olgu ya da sabit değerli değişken).')
+
+# ---------------- arastirmaci notu ----------------
+NOT = []
+sw_ = []
+for v in DEG:
+    s = SW[v]
+    if s['W'] is not None and s['p'] is not None:
+        sw_.append('%s W=%.3f, %s (n=%d)' % (s['etiket'], s['W'], fpn(s['p']), s['n']))
+    else:
+        sw_.append('%s hesaplanamadı (n=%d%s)' % (s['etiket'], s['n'], ', sabit değer' if s['sabit'] else ''))
+NOT.append('Shapiro-Wilk normallik testi (her değişken kendi dolu olgularıyla): ' + '; '.join(sw_) + '.')
+NOT.append('Test seçimi: çiftteki iki değişken de normal dağılıyorsa (Shapiro-Wilk p≥0.05) ve çiftte en az %d olgu varsa '
+           'Pearson, aksi halde Spearman kullanılmıştır.' % ESIK_N)
+kucuk = [R for R in CIFT if R['gecerli'] and R['n'] < ESIK_N]
+if kucuk:
+    NOT.append('Olgu sayısı %d\'un altında olduğu için normalliğe bakılmadan Spearman kullanılan çiftler: %s.'
+               % (ESIK_N, ', '.join('%s (n=%d)' % (R['etiket'], R['n']) for R in kucuk)))
+hesapsiz = [R for R in CIFT if not R['gecerli']]
+if hesapsiz:
+    NOT.append('Korelasyonu hesaplanamayan çiftler: %s.' % ', '.join('%s (%s)' % (R['etiket'], R['neden']) for R in hesapsiz))
+GN = []
+nler = [SW[v]['n'] for v in DEG if SW[v]['W'] is not None]
+if nler and min(nler) < 30:
+    GN.append('Dikkat: en küçük değişken n=%d. Küçük örneklemlerde Shapiro-Wilk testinin normallikten sapmayı yakalama gücü '
+              'düşüktür; "normallikten anlamlı sapma yok" sonucu dağılımın normal olduğunu kanıtlamaz.' % min(nler))
+mh = sum(1 for R in CIFT if R['p'] is not None)
+if mh > 1:
+    kayip = [R['etiket'] for R in CIFT if R['p'] is not None and R['p'] < ALFA and R['p_holm'] >= ALFA]
+    s_ = ("Çoklu karşılaştırma: tablodaki p değerleri SPSS'in verdiği, düzeltilmemiş p değerleridir. %d değişken çifti test "
+          "edildiği için en az bir yanlış pozitif sonuç olasılığı tek bir teste göre yüksektir; Holm (1979) yöntemiyle "
+          "düzeltilmiş p değerleri korelasyon.json dosyasında (p_holm) yer alır. " % mh)
+    s_ += ('Holm düzeltmesinden sonra anlamlılığını yitiren: ' + ', '.join(kayip) + '.') if kayip else \
+          'Holm düzeltmesinden sonra anlamlılık kararı değişen çift yoktur.'
+    GN.append(s_)
+GN.append('Korelasyon iki değişken arasındaki doğrusal (Pearson) ya da monoton (Spearman) ilişkinin gücünü gösterir; neden-sonuç ilişkisi göstermez.')
+if DOGRULA:
+    GN.append("Doğrulama: tablodaki tüm istatistikler Python'da ve SPSS'te birbirinden bağımsız hesaplanmış, %d/%d değer uyumlu bulunmuştur."
+              % (len(UYUM) - kotu, len(UYUM)))
+else:
+    s_ = 'Kaynak: korelasyon katsayıları, p değerleri, n ve Shapiro-Wilk sonuçları SPSS çıktısından alınmıştır.'
+    if YEDEK:
+        s_ += " SPSS çıktısında bulunamayan %d değer Python ile hesaplanmıştır: %s." % (len(YEDEK), ', '.join(YEDEK))
+    GN.append(s_)
+NOTLAR = ['> **Araştırmacıya not** (yalnızca yorum içindir; son tabloya geçerken bu bölümü silin)', '>'] + ['> - ' + x_ for x_ in NOT + GN]
+metin = '\n'.join(NOTLAR) + '\n\n' + '\n'.join(L) + '\n\n' + '\n\n'.join(ALT) + '\n'
+
+# ---------------- cikti ----------------
+tf = os.path.join(out, 'tablo.md')
+if kotu == 0:
+    io.open(tf, 'w', encoding='utf-8').write(metin)
+elif os.path.exists(tf):
+    os.remove(tf)
+sonuc = {'esik_n': ESIK_N, 'alfa': ALFA, 'normallik': SW,
+         'ciftler': [{k: R.get(k) for k in ('a', 'b', 'etiket', 'n', 'test', 'r', 'p', 'p_holm', 'neden')} for R in CIFT],
+         'arastirmaci_notu': NOT + GN, 'tablo_alti': ALT,
+         'kip': 'dogrula' if DOGRULA else 'spss', 'python_yedek': YEDEK,
+         'dogrulama': [{'ne': n_, 'python': p_, 'spss': s_, 'durum': d_} for n_, p_, s_, d_ in UYUM]}
+json.dump(sonuc, io.open(os.path.join(out, 'korelasyon.json'), 'w', encoding='utf-8'), ensure_ascii=False, indent=1, default=str)
+print(metin)
+if DOGRULA:
+    for n_, p_, s_, d_ in UYUM:
+        if d_ != 'OK': print('%-10s %-30s py=%s spss=%s' % (d_, n_, p_, s_))
+    print('dogrulama: %d/%d OK' % (len(UYUM) - kotu, len(UYUM)))
+else:
+    print('dogrulama: kapali (SPSS degerleri kullanildi; bagimsiz Python kontrolu icin --dogrula)')
+    if YEDEK: print('SPSS ciktisinda bulunamayip Python ile doldurulan: ' + ', '.join(YEDEK))
+if kotu: print('DURDURULDU: uyumsuzluk var, tablo.md yazilmadi')
+sys.exit(1 if kotu else 0)
