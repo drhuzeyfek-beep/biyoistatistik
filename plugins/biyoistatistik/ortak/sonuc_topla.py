@@ -2,7 +2,7 @@
 """sonuc_topla.py - bir projenin kullaniciya yonelik dosyalarini tek klasore toplar.
 
 Proje duzeni:
-  analiz/<ad>/_calisma/   betiklerin ara dosyalari (kontrol, temiz, tanimlayici/<g>, karsilastirma/<g>, korelasyon/<ad>)
+  analiz/<ad>/_calisma/   betiklerin ara dosyalari (kontrol, temiz, tanimlayici/<g>, karsilastirma/<g>, korelasyon/<ad>, regresyon/<ad>, lojistik/<ad>)
   analiz/<ad>/sonuc/      kullanicinin acacagi dosyalarin KOPYALARI, adlarindan ne oldugu anlasilir
 
 Yalnizca kopyalar; hicbir dosyayi degistirmez ya da tasimaz. sonuc/ icindeki onceki kopyalar
@@ -58,10 +58,12 @@ ekle(os.path.join(T, 'temiz.sav'), '02_temiz_veri.sav', 'Temizlenmis SPSS veri d
 ekle(os.path.join(T, 'degisiklikler.txt'), '02_temizleme_degisiklikler.txt', 'Uygulanan kararlar ve silinen satirlar')
 ekle(os.path.join(T, 'temizle.sps'), '02_temizleme_sozdizimi.sps', 'Temizlemenin SPSS sozdizimi')
 
-# 3-5. analizler
+# 3-6. analizler
 for tur, no, md, baslik in (('tanimlayici', '03', 'tanimlayici', 'Tanimlayici istatistikler'),
                             ('karsilastirma', '04', 'tablo', 'Grup karsilastirmasi'),
-                            ('korelasyon', '05', 'tablo', 'Korelasyon')):
+                            ('korelasyon', '05', 'tablo', 'Korelasyon'),
+                            ('regresyon', '06', 'tablo', 'Regresyon'),
+                            ('lojistik', '07', 'tablo', 'Lojistik regresyon')):
     for d in sorted(glob.glob(os.path.join(C, tur, '*'))):
         if not os.path.isdir(d):
             continue

@@ -1,7 +1,7 @@
 ---
 name: tablo-yorumla
-description: karsilastirma ya da tanimlayici becerisinin ürettiği doğrulanmış tablodan (tablo.md / tanimlayici.md) makalenin Bulgular bölümü için Türkçe metin (yorum.md) ve Word dosyası (yorum.docx) üretir. Anlamlılık tablodaki düzeltilmemiş p<0,05 ile değerlendirilir; Holm düzeltmesinin sonucu araştırmacı notundan okunup ayrıca belirtilir; anlamsız değişkenler toplu cümlede verilir, ardından madde madde özet gelir. Metindeki her sayı kaynak tabloyla denetlenir; klinik yorum eklenmez.
-argument-hint: "[veri-adi] [karsilastirma/<grup> | tanimlayici/<grup|toplam> | korelasyon/<klasör>]"
+description: Biyoistatistik akışının son adımı. karsilastirma, tanimlayici, korelasyon, regresyon ya da lojistik becerisinin ürettiği doğrulanmış tablodan (tablo.md / tanimlayici.md) makalenin Bulgular bölümü için Türkçe metin (yorum.md) ve Word dosyası (yorum.docx) üretir. Anlamlılık tablodaki düzeltilmemiş p<0,05 ile değerlendirilir; Holm düzeltmesinin sonucu araştırmacı notundan okunup ayrıca belirtilir; regresyonda önce model (F, R²), sonra katsayılar diğer değişkenler sabitken ilişki olarak yazılır, kategorik düzeyler referansa göre verilir; lojistik regresyonda model (omnibus χ², Nagelkerke R², Hosmer-Lemeshow) ve OR'ler aynı ilişki diliyle yazılır. Anlamsız değişkenler toplu cümlede verilir, ardından madde madde özet gelir. Metindeki her sayı kaynak tabloyla denetlenir; klinik yorum eklenmez.
+argument-hint: "[veri-adi] [karsilastirma/<grup> | tanimlayici/<grup|toplam> | korelasyon/<klasör> | regresyon/<klasör> | lojistik/<klasör>]"
 allowed-tools: Bash("${CLAUDE_PLUGIN_ROOT}/ortak/spss_py.sh" *)
 ---
 
@@ -13,24 +13,28 @@ Argümanlar: $ARGUMENTS (ilk kelime veri adı, ikinci kelime tablo klasörü, ö
 - Metni yalnızca `tablo_yorumla.py` üretir. Sohbette `yorum.md` içeriğini olduğu gibi göster. Sayı ekleme, yuvarlama, cümleyi yeniden yazma.
 - Klinik hüküm ya da neden-sonuç cümlesi ekleme ("tedavi etkiliydi", "bu fark klinik olarak önemlidir" gibi). Tartışma bölümü kullanıcının işidir.
 - Anlamlılık kuralını değiştirme: betik tablodaki düzeltilmemiş p<0,05'e göre "anlamlı" der; Holm p'yi kendin hesaplama ya da tahmin etme. Holm sonrası anlamlılığını yitiren değişkenler (araştırmacı notundan okunur) için betiğin cümlesini ve notunu aynen aktar; not yoksa betiğin "düzeltme bilgisi yok" uyarısını silme.
+- Regresyonda Holm düzeltmesi yoktur. Katsayılar "diğer değişkenler sabit tutulduğunda ... ilişki" olarak yazılır; "etkiledi", "artırdı", "güçlü/zayıf etki" gibi ifadeler ekleme, betiğin neden-sonuç uyarısını silme. Model anlamsızsa betiğin "dikkatle yorumlanmalıdır" cümlesini koru. Varsayım uyarıları (artık normalliği, Durbin-Watson, VIF>5, parametre başına 10'dan az olgu) araştırmacı notlarında olduğu gibi kalır; kendin yorum ekleme.
+- Lojistik regresyonda da Holm düzeltmesi yoktur. OR'ler "olay olma odds'unun daha yüksek/düşük olmasıyla ilişkili" olarak yazılır; "risk", "kat artırdı" gibi ifadeler ekleme. EPV<10 ve anlamlı Hosmer-Lemeshow uyarıları araştırmacı notlarında olduğu gibi kalır.
 - Sayı denetimi başarısız olursa (çıkış 1) `yorum.md` yazılmamıştır. Metni elle oluşturmaya çalışma.
 - Word dosyasını yalnızca `tablo_hazirla.py --metin` ile üret.
 - `tablo.md`, `tanimlayici.md`, `plan.json` ve betikleri değiştirme. Kimlik bilgilerini sohbete yazma.
 
 ## Adımlar
-1. Veri adı `<ad>` verilmemişse `${CLAUDE_PROJECT_DIR}/analiz/` altındaki klasörleri listele ve sor. Tablo klasörü verilmemişse `analiz/<ad>/_calisma/karsilastirma/*/tablo.md` ve `analiz/<ad>/_calisma/tanimlayici/*/tanimlayici.md` ve `analiz/<ad>/_calisma/korelasyon/*/tablo.md` dosyalarını listele ve hangisinin yorumlanacağını sor. Tahminle seçme.
+1. Veri adı `<ad>` verilmemişse `${CLAUDE_PROJECT_DIR}/analiz/` altındaki klasörleri listele ve sor. Tablo klasörü verilmemişse `analiz/<ad>/_calisma/karsilastirma/*/tablo.md` ve `analiz/<ad>/_calisma/tanimlayici/*/tanimlayici.md` ve `analiz/<ad>/_calisma/korelasyon/*/tablo.md` ve `analiz/<ad>/_calisma/regresyon/*/tablo.md` ve `analiz/<ad>/_calisma/lojistik/*/tablo.md` dosyalarını listele ve hangisinin yorumlanacağını sor. Tahminle seçme.
 2. Kaynak dosya:
    - Karşılaştırma: `analiz/<ad>/_calisma/karsilastirma/<grup>/tablo.md`. Yoksa önce `/biyoistatistik:karsilastirma <ad> <grup>` çalıştırılmalı; bunu söyle ve dur.
    - Tanımlayıcı: `analiz/<ad>/_calisma/tanimlayici/<grup|toplam>/tanimlayici.md`. Yoksa önce `/biyoistatistik:tanimlayici` çalıştırılmalı; bunu söyle ve dur.
    - Korelasyon: `analiz/<ad>/_calisma/korelasyon/<klasör>/tablo.md`. Yoksa önce `/biyoistatistik:korelasyon` çalıştırılmalı; bunu söyle ve dur.
-3. Metni üret (karşılaştırmada `--grup <grup>` ver, tanımlayıcı ve korelasyonda verme):
+   - Regresyon: `analiz/<ad>/_calisma/regresyon/<klasör>/tablo.md`. Yoksa önce `/biyoistatistik:regresyon` çalıştırılmalı; bunu söyle ve dur.
+   - Lojistik regresyon: `analiz/<ad>/_calisma/lojistik/<klasör>/tablo.md`. Yoksa önce `/biyoistatistik:lojistik` çalıştırılmalı; bunu söyle ve dur.
+3. Metni üret (karşılaştırmada `--grup <grup>` ver, tanımlayıcı, korelasyon, regresyon ve lojistikte verme):
    ```bash
    "${CLAUDE_PLUGIN_ROOT}/ortak/spss_py.sh" "${CLAUDE_PLUGIN_ROOT}/ortak/tablo_yorumla.py" "<kaynak dosya>" --plan "${CLAUDE_PROJECT_DIR}/analiz/<ad>/_calisma/kontrol/plan.json" [--grup <grup>]
    ```
    `yorum.md` kaynakla aynı klasöre yazılır.
    - Çıkış `0`: Adım 4'e geç.
    - Çıkış `1`: `SAYI DENETİMİ BAŞARISIZ` satırını olduğu gibi göster ve dur.
-   - Çıkış `2`: `HATA:` mesajını olduğu gibi göster ve dur (ör. eski tablo düzeni — `Test` / `p (Holm)` sütunları var: tablo eski bir sürümle üretilmiş, `karsilastirma` yeniden çalıştırılmalı; p hücresindeki dipnot harfi tablo altında açıklanmamış; Holm notu tabloda olmayan ya da düzeltilmemiş p'si zaten anlamsız bir değişkeni listeliyor).
+   - Çıkış `2`: `HATA:` mesajını olduğu gibi göster ve dur (ör. eski tablo düzeni — `Test` / `p (Holm)` sütunları var: tablo eski bir sürümle üretilmiş, `karsilastirma` yeniden çalıştırılmalı; p hücresindeki dipnot harfi tablo altında açıklanmamış; Holm notu tabloda olmayan ya da düzeltilmemiş p'si zaten anlamsız bir değişkeni listeliyor; regresyon tablosunda `**Bağımlı değişken: ...**` ya da `Model:` satırı eksik, kategorik değişkende `(ref: ...)` yok — tablo elle değiştirilmiş olabilir, `regresyon` yeniden çalıştırılmalı; lojistik tablosunda `(olay: ...; referans: ...)` ya da `Model: χ²(..)` satırı eksik — `lojistik` yeniden çalıştırılmalı).
    - Çıkış `3`: SPSS Python bulunamadı. `SPSS_PYTHON` ortam değişkeninin ayarlanması gerekir.
 4. Word dosyası:
    ```bash

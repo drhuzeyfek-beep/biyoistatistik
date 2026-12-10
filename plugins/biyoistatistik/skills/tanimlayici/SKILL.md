@@ -1,6 +1,6 @@
 ---
 name: tanimlayici
-description: veri-temizle ile üretilen temiz.sav için tanımlayıcı istatistik tablosu (ortalama ± SS, medyan (Ç1–Ç3), min–maks, n (%)) ve normallik tablosu (Shapiro-Wilk ve Kolmogorov-Smirnov) üretir; istenirse bir grup değişkenine göre kolonlara ayırır. Değerler SPSS EXAMINE/FREQUENCIES çıktısından alınır; istenirse (--dogrula) her hücre Python ile bağımsız yeniden hesaplanıp doğrulanır ve tek uyumsuzlukta tablo yazılmaz.
+description: Biyoistatistik akışının 3. adımı (analiz). veri-temizle ile üretilen temiz.sav için tanımlayıcı istatistik tablosu (ortalama ± SS, medyan (Ç1–Ç3), min–maks, n (%)) ve normallik tablosu (Shapiro-Wilk ve Kolmogorov-Smirnov) üretir; istenirse bir grup değişkenine göre kolonlara ayırır. Değerler SPSS EXAMINE/FREQUENCIES çıktısından alınır; istenirse (--dogrula) her hücre Python ile bağımsız yeniden hesaplanıp doğrulanır ve tek uyumsuzlukta tablo yazılmaz.
 argument-hint: "[veri-adi] [grup-degiskeni]"
 allowed-tools: Bash("${CLAUDE_PLUGIN_ROOT}/ortak/spss_py.sh" *)
 ---

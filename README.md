@@ -17,8 +17,11 @@ Claude Code oturumunda:
 ## Komutlar
 Sırayla kullanılır: önce hipotezler ve analiz planı (veri kontrolünün ilk adımı), sonra kontrol, temizleme ve analiz.
 
+Başlamak için `/biyoistatistik:basla` yazın. Bu komut işleyişi kısaca anlatır, çalışılacak Excel dosyasını belirler, önceki çalışma varsa nereden devam edileceğini sorar ve onay alınca veri kontrolüne geçer. Akış yalnızca bu komutla ya da beceri kullanımı açıkça istendiğinde başlar (ör. "skill kullanarak istatistik yapalım"). Eklentinin anılmadığı genel istatistik isteklerinde beceriler devreye girmez.
+
 | Komut | Ne yapar |
 |---|---|
+| `/biyoistatistik:basla [veri.xlsx]` | Giriş noktası. İşleyişi kısaca anlatır, veri dosyasını belirler, `analiz/<ad>/` altında önceki çalışma varsa nereden devam edileceğini sorar ve onayla `veri-kontrol` adımına geçer. Veriye dokunmaz |
 | `/biyoistatistik:veri-kontrol veri.xlsx` | Önce ana ve yan hipotezleri sorar, her hipotez için uygun analizi önerir (eklentide olmayanları "yok" diye belirtir) ve onaylanan planı `analiz/<ad>/hipotezler.md` dosyasına yazar. Sonra veriyi tarar, `analiz/<ad>/_calisma/kontrol/kararlar.csv` karar listesini ve `plan.json` dosyasını üretir; her sorunlu hücre için kararı kullanıcıya sorar ve cevabı `karar_yaz.py` ile listeye yazar |
 | `/biyoistatistik:veri-temizle <ad>` | Doldurulmuş kararları uygular, `analiz/<ad>/_calisma/temiz/temiz.sav` üretir |
 | `/biyoistatistik:tanimlayici <ad> [grup]` | Tanımlayıcı istatistik tablosu (ortalama ± SS, medyan (Ç1–Ç3), min–maks, n (%)) ve normallik tablosu (Shapiro-Wilk ve Kolmogorov-Smirnov); istenirse gruba göre kolonlu. Yöntem notları ve kaynak/doğrulama satırı tablonun üstündeki araştırmacı notunda, makaleye girecek kısa dipnotlar tablonun altındadır |

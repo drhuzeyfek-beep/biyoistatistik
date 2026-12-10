@@ -1,6 +1,6 @@
 ---
 name: veri-kontrol
-description: Ham Excel veri setini SPSS analizinden önce tarar, karar listesini (kararlar.csv) üretir ve her sorunlu hücre için kararı kullanıcıya sorarak listeye yazar. Eksik veri kodlarını (999, "-"), sayı olmayan hücreleri, ölçüm sınırı altı değerleri (<0,5), aykırı ve imkansız değerleri, tekrar eden hasta numaralarını bulur. Veri temizlemenin ilk adımı; betiği çalıştırmadan önce ana ve yan hipotezleri sorup bunlara uygun analizleri önerir.
+description: Biyoistatistik akışının 1. adımı (akışa yeni başlanıyorsa önce biyoistatistik:basla; kullanıcı eklentiyi ya da becerileri açıkça istemediyse genel veri temizleme ve istatistik isteklerinde kullanılmaz). Ham Excel veri setini SPSS analizinden önce tarar, karar listesini (kararlar.csv) üretir ve her sorunlu hücre için kararı kullanıcıya sorarak listeye yazar. Eksik veri kodlarını (999, "-"), sayı olmayan hücreleri, ölçüm sınırı altı değerleri (<0,5), aykırı ve imkansız değerleri, tekrar eden hasta numaralarını bulur. Veri temizlemenin ilk adımı; betiği çalıştırmadan önce ana ve yan hipotezleri sorup bunlara uygun analizleri önerir.
 argument-hint: "[veri.xlsx]"
 allowed-tools: Bash("${CLAUDE_PLUGIN_ROOT}/ortak/spss_py.sh" *)
 ---
@@ -17,6 +17,7 @@ Excel dosyası: $ARGUMENTS
 - Ad, soyad, TC, telefon gibi kimlik bilgilerini sohbete yazma.
 - Dosya yolu verilmemişse sor.
 - Adım 0 (hipotezler ve analiz önerisi) bitmeden hiçbir betik çalıştırma, veriye dokunma.
+- Kendi Python ya da SPSS betiğini yazma, pandas gibi paket kurmaya çalışma. Yalnızca bu becerideki komutları kullan.
 
 ## Adımlar
 0. **Hipotezler ve analiz önerisi (veri düzenlemeden önce).** Önce kullanıcıya sor:
@@ -32,8 +33,8 @@ Excel dosyası: $ARGUMENTS
    | İki grup arasında fark | Student/Welch t, Mann-Whitney U, ki-kare, Fisher | `/biyoistatistik:karsilastirma` |
    | Üç ve daha fazla grup arasında fark | ANOVA, Welch ANOVA, Kruskal-Wallis, R×C ki-kare | `/biyoistatistik:karsilastirma` |
    | İki sürekli değişken arasında ilişki | Pearson / Spearman korelasyon | `/biyoistatistik:korelasyon` |
-   | Birden çok değişkenin sürekli bir sonuca etkisi | çoklu doğrusal regresyon | yok |
-   | İkili sonucun (var/yok) belirleyicileri | lojistik regresyon | yok |
+   | Birden çok değişkenin sürekli bir sonuca etkisi | çoklu doğrusal regresyon | `/biyoistatistik:regresyon` |
+   | İkili sonucun (var/yok) belirleyicileri | ikili lojistik regresyon | `/biyoistatistik:lojistik` |
    | Bir ölçümün tanı değeri | ROC analizi, eğri altı alan, kesim noktası | yok |
    | Aynı hastada tekrarlı ölçüm (önce/sonra) | eşleştirilmiş t, Wilcoxon, McNemar | yok |
 

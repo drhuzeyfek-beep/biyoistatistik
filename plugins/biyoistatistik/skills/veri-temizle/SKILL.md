@@ -1,6 +1,6 @@
 ---
 name: veri-temizle
-description: veri-kontrol ile üretilen ve kararları kullanıcıya sorularak doldurulan kararlar.csv dosyasını SPSS'e uygular; temiz.sav, temizle.sps sözdizimi ve değişiklik raporu üretir. Her hücreyi SPSS'ten bağımsız olarak yeniden hesaplayıp doğrular.
+description: Biyoistatistik akışının 2. adımı. veri-kontrol ile üretilen ve kararları kullanıcıya sorularak doldurulan kararlar.csv dosyasını SPSS'e uygular; temiz.sav, temizle.sps sözdizimi ve değişiklik raporu üretir. Her hücreyi SPSS'ten bağımsız olarak yeniden hesaplayıp doğrular.
 argument-hint: "[veri-adi]"
 allowed-tools: Bash("${CLAUDE_PLUGIN_ROOT}/ortak/spss_py.sh" *)
 ---

@@ -359,6 +359,281 @@ def korelasyon_yorumu(bas, govde, kaynak):
     return "\n".join(parca)
 
 
+# ---------------------------------------------------------------- regresyon
+REG_BV = re.compile(r"^\*\*Bağımlı değişken:\s*(.+?)\s*\*\*\s*$", re.M)
+REG_MODEL = re.compile(
+    r"^Model:\s*R²=(-?\d+(?:\.\d+)?),\s*düzeltilmiş R²=(-?\d+(?:\.\d+)?),\s*"
+    r"F\((\d+),\s*(\d+)\)=(\d+(?:\.\d+)?),\s*p\s*([=<])\s*(\d+(?:\.\d+)?),\s*n=(\d+)\s*$", re.M)
+REG_REF = re.compile(r"^(.*?)\s*\(ref:\s*(.+?)\)$")
+REG_DISLANAN = re.compile(r"^(\d+) olgu eksik veri nedeniyle dışlandı \(toplam (\d+)\)")
+
+
+def regresyon_mu(bas, kaynak):
+    return ("B" in bas and "β" in bas) or kaynak.lstrip().startswith("**Bağımlı değişken:")
+
+
+def arastirmaci_notlari(kaynak):
+    """'**Araştırmacı notu**' başlığı altındaki '- ...' maddeleri (aynen)."""
+    notlar, icinde = [], False
+    for l in kaynak.splitlines():
+        s = l.strip()
+        if s.startswith("**") and s.endswith("**") and len(s) > 4:
+            icinde = s.strip("*").strip().lower() == "araştırmacı notu"
+            continue
+        if icinde and s.startswith("- "):
+            notlar.append(s[2:].strip())
+    return notlar
+
+
+def regresyon_yorumu(bas, govde, kaynak, etiket):
+    """| Değişken | B | SH | β | %95 GA | p | VIF | + '**Bağımlı değişken: X**' + 'Model: R²=..., ...'.
+    Katsayılar ilişki olarak yazılır (neden-sonuç dili kullanılmaz); çoklu test düzeltmesi yok."""
+    mb = REG_BV.search(kaynak)
+    if not mb:
+        hata("regresyon tablosunda '**Bağımlı değişken: ...**' satırı yok")
+    mm = REG_MODEL.search(kaynak)
+    if not mm:
+        hata("regresyon tablosunda 'Model: R²=..., düzeltilmiş R²=..., F(.., ..)=.., p=.., n=..' satırı yok")
+    try:
+        i_b, i_p = bas.index("B"), bas.index("p")
+    except ValueError:
+        hata("regresyon tablosunda B ve p sütunları olmalı")
+    i_ga = next((i for i, h in enumerate(bas) if "GA" in h), None)
+    bv = etiket.get(mb.group(1), mb.group(1))
+    r2, r2d, df1, df2, f, p_isaret, p_deger, n = mm.groups()
+    mp = ("<" + p_deger) if p_isaret == "<" else p_deger
+    m_anl = p_anlamli(mp)
+    model_ist = f"F({df1}, {df2})={f}, {p_yaz(mp)}; R²={r2}, düzeltilmiş R²={r2d}"
+
+    def hucre(r, i):
+        return r[i].strip() if i is not None and i < len(r) else ""
+
+    def ist(b, p, ga):
+        return f"B={b}" + (f", %95 GA {ga}" if ga not in TIRE else "") + f", {p_yaz(p)}"
+
+    anlamli, degil, hesapsiz, ozet = [], [], [], []
+    kategorik_var = False
+
+    def isle(ad, r, kat=None, ref=None):
+        b = hucre(r, i_b)
+        p = P_HUCRE.match(hucre(r, i_p)).group(1).strip()
+        ga = hucre(r, i_ga)
+        gorunen = f"{kat}: {ad}" if kat else ad
+        oz_ad = f"{kat}: {ad} (ref: {ref})" if kat else ad
+        if b in TIRE or p in TIRE:
+            hesapsiz.append(gorunen)
+            ozet.append(f"- **{oz_ad}**: hesaplanmadı")
+            return
+        anl = p_anlamli(p)
+        ozet.append(f"- **{oz_ad}**: {ist(b, p, ga)} → {'anlamlı' if anl else 'anlamlı değil'}")
+        if not anl:
+            degil.append(f"{gorunen} (B={b}, {p_yaz(p)})")
+            return
+        try:
+            bf = float(b.replace("−", "-"))
+        except ValueError:
+            bf = 0.0
+        if kat:
+            if bf == 0:
+                yon = f"{bv} ile anlamlı bir ilişki gösterdi"
+            else:
+                yon = f"daha {'yüksek' if bf > 0 else 'düşük'} {bv} değerleriyle anlamlı şekilde ilişkiliydi"
+            anlamli.append(f"{kat} değişkeninde {ad} düzeyi, referans düzey ({ref}) ile karşılaştırıldığında ve "
+                           f"modeldeki diğer değişkenler sabit tutulduğunda {yon} ({ist(b, p, ga)}).")
+        else:
+            yon = "" if bf == 0 else ("pozitif yönde " if bf > 0 else "negatif yönde ")
+            anlamli.append(f"Modeldeki diğer değişkenler sabit tutulduğunda {ad} ile {bv} arasında {yon}anlamlı "
+                           f"bir ilişki saptandı ({ist(b, p, ga)}).")
+
+    for o in satirlari_grupla(govde):
+        r = o["satir"]
+        ad = r[0].strip()
+        if ad.lower().startswith("sabit"):
+            continue
+        mr = REG_REF.match(ad)
+        if o["alt"] or mr:
+            if not mr:
+                hata(f"{ad}: kategorik değişkende referans düzey '(ref: ...)' belirtilmemiş")
+            kategorik_var = True
+            kat = mr.group(1).strip()
+            kat = etiket.get(kat, kat)
+            for a in o["alt"]:
+                isle(a[0], a, kat=kat, ref=mr.group(2).strip())
+        else:
+            isle(etiket.get(ad, ad), r)
+    if not (anlamli or degil or hesapsiz):
+        hata("regresyon tablosunda katsayı satırı yok")
+
+    notlar = arastirmaci_notlari(kaynak)
+    giris = (f"{bv} ile açıklayıcı değişkenler arasındaki ilişki çoklu doğrusal regresyon analiziyle "
+             f"değerlendirildi (n={n}).")
+    for nt in notlar:
+        md = REG_DISLANAN.match(nt)
+        if md:
+            giris += f" Eksik veri nedeniyle {md.group(1)} olgu analiz dışında bırakıldı (toplam {md.group(2)})."
+            break
+    if kategorik_var:
+        giris += " Kategorik değişkenler referans düzeye göre kukla değişkenlerle kodlandı."
+    giris += " Anlamlılık p < 0.05 ile değerlendirildi."
+    model_c = f"Model {'anlamlıydı' if m_anl else 'anlamlı değildi'} ({model_ist})."
+    if not m_anl:
+        model_c += (" Model bütün olarak anlamlı olmadığından tek tek katsayılara ilişkin sonuçlar dikkatle "
+                    "yorumlanmalıdır.")
+
+    parca = ["## Bulgular", "", giris, "", model_c, ""]
+    for c in anlamli:
+        parca += [c, ""]
+    if degil:
+        if anlamli:
+            parca += [f"Şu değişkenler {bv} ile anlamlı bir ilişki göstermedi: " + "; ".join(degil) + ".", ""]
+        else:
+            parca += [f"Modeldeki değişkenlerin hiçbiri {bv} ile anlamlı bir ilişki göstermedi: "
+                      + "; ".join(degil) + ".", ""]
+    if hesapsiz:
+        parca += ["Şu katsayılar hesaplanmadı: " + ", ".join(hesapsiz) + ".", ""]
+    parca += ["Not: Regresyon katsayıları değişkenler arasındaki ilişkiyi gösterir; neden-sonuç ilişkisi olarak "
+              "yorumlanmamalıdır.", ""]
+    parca += ["### Özet", "", f"- **Model**: {model_ist}, n={n} → {'anlamlı' if m_anl else 'anlamlı değil'}"] + ozet + [""]
+    if notlar:
+        parca += ["### Araştırmacı notları", ""] + [f"- {x}" for x in notlar] + [""]
+    return "\n".join(parca)
+
+
+# ---------------------------------------------------------------- lojistik regresyon
+LOJ_BV = re.compile(r"^\*\*Bağımlı değişken:\s*(.+?)\s*\*\*\s*\(olay:\s*(.+?);\s*referans:\s*(.+?)\)\s*$", re.M)
+LOJ_MODEL = re.compile(
+    r"^Model:\s*χ²\((\d+)\)=(\d+(?:\.\d+)?),\s*p\s*([=<])\s*(\d+(?:\.\d+)?);\s*−2LL=(-?\d+(?:\.\d+)?);\s*"
+    r"Cox & Snell R²=(-?\d+(?:\.\d+)?);\s*Nagelkerke R²=(-?\d+(?:\.\d+)?)"
+    r"(?:;\s*Hosmer-Lemeshow χ²\((\d+)\)=(\d+(?:\.\d+)?),\s*p\s*([=<])\s*(\d+(?:\.\d+)?))?"
+    r";\s*doğru sınıflama %(\d+(?:\.\d+)?);\s*n=(\d+)\s*\(olay (\d+)\)\s*$", re.M)
+
+
+def lojistik_mu(bas):
+    return "OR" in bas and "Wald" in bas
+
+
+def lojistik_yorumu(bas, govde, kaynak, etiket):
+    """| Değişken | B | SH | Wald | p | OR | %95 GA (OR) | + '**Bağımlı değişken: X** (olay: ..; referans: ..)' + 'Model: χ²(..)=..'.
+    OR'ler ilişki olarak yazılır (neden-sonuç ve 'risk' dili kullanılmaz); çoklu test düzeltmesi yok."""
+    mb = LOJ_BV.search(kaynak)
+    if not mb:
+        hata("lojistik tablosunda '**Bağımlı değişken: ...** (olay: ...; referans: ...)' satırı yok")
+    mm = LOJ_MODEL.search(kaynak)
+    if not mm:
+        hata("lojistik tablosunda 'Model: χ²(..)=.., p=..; −2LL=..; Cox & Snell R²=..; Nagelkerke R²=..; ...; n=.. (olay ..)' satırı yok")
+    try:
+        i_b, i_p, i_or = bas.index("B"), bas.index("p"), bas.index("OR")
+    except ValueError:
+        hata("lojistik tablosunda B, p ve OR sütunları olmalı")
+    i_ga = next((i for i, h in enumerate(bas) if "GA" in h), None)
+    bv = etiket.get(mb.group(1), mb.group(1))
+    olay, ref_y = mb.group(2).strip(), mb.group(3).strip()
+    (df, ki, p_is, p_d, _m2ll, cs, ng, hl_df, hl_ki, hl_is, hl_d, dogru, n, n_olay) = mm.groups()
+    mp = ("<" + p_d) if p_is == "<" else p_d
+    m_anl = p_anlamli(mp)
+    model_ist = f"χ²({df})={ki}, {p_yaz(mp)}; Cox & Snell R²={cs}, Nagelkerke R²={ng}"
+    olasilik = f"{bv} değişkeninde {olay} olma odds'unun"
+
+    def hucre(r, i):
+        return r[i].strip() if i is not None and i < len(r) else ""
+
+    def ist(o, p, ga):
+        return f"OR={o}" + (f", %95 GA {ga}" if ga not in TIRE else "") + f", {p_yaz(p)}"
+
+    anlamli, degil, hesapsiz, ozet = [], [], [], []
+    kategorik_var = False
+
+    def isle(ad, r, kat=None, ref=None):
+        b, o = hucre(r, i_b), hucre(r, i_or)
+        p = P_HUCRE.match(hucre(r, i_p)).group(1).strip()
+        ga = hucre(r, i_ga)
+        gorunen = f"{kat}: {ad}" if kat else ad
+        oz_ad = f"{kat}: {ad} (ref: {ref})" if kat else ad
+        if b in TIRE or o in TIRE or p in TIRE:
+            hesapsiz.append(gorunen)
+            ozet.append(f"- **{oz_ad}**: hesaplanmadı")
+            return
+        anl = p_anlamli(p)
+        ozet.append(f"- **{oz_ad}**: {ist(o, p, ga)} → {'anlamlı' if anl else 'anlamlı değil'}")
+        if not anl:
+            degil.append(f"{gorunen} (OR={o}, {p_yaz(p)})")
+            return
+        try:
+            bf = float(b.replace("−", "-"))
+        except ValueError:
+            bf = 0.0
+        yon = f"{olasilik} daha {'yüksek' if bf > 0 else 'düşük'} olmasıyla anlamlı şekilde ilişkiliydi"
+        if bf == 0:
+            yon = f"{bv} değişkeninde {olay} olma olasılığıyla anlamlı bir ilişki gösterdi"
+        if kat:
+            anlamli.append(f"{kat} değişkeninde {ad} düzeyi, referans düzey ({ref}) ile karşılaştırıldığında ve "
+                           f"modeldeki diğer değişkenler sabit tutulduğunda {yon} ({ist(o, p, ga)}).")
+        else:
+            if bf != 0:
+                yon = f"{ad} değerindeki her bir birimlik artış, {yon}"
+            else:
+                yon = f"{ad}, {yon}"
+            anlamli.append(f"Modeldeki diğer değişkenler sabit tutulduğunda {yon} ({ist(o, p, ga)}).")
+
+    for o in satirlari_grupla(govde):
+        r = o["satir"]
+        ad = r[0].strip()
+        if ad.lower().startswith("sabit"):
+            continue
+        mr = REG_REF.match(ad)
+        if o["alt"] or mr:
+            if not mr:
+                hata(f"{ad}: kategorik değişkende referans düzey '(ref: ...)' belirtilmemiş")
+            kategorik_var = True
+            kat = mr.group(1).strip()
+            kat = etiket.get(kat, kat)
+            for a in o["alt"]:
+                isle(a[0], a, kat=kat, ref=mr.group(2).strip())
+        else:
+            isle(etiket.get(ad, ad), r)
+    if not (anlamli or degil or hesapsiz):
+        hata("lojistik tablosunda katsayı satırı yok")
+
+    notlar = arastirmaci_notlari(kaynak)
+    giris = (f"{bv} değişkeninde {olay} (referans: {ref_y}) olma olasılığı ile açıklayıcı değişkenler arasındaki "
+             f"ilişki ikili lojistik regresyon analiziyle değerlendirildi (n={n}, olay {n_olay}).")
+    for nt in notlar:
+        md = REG_DISLANAN.match(nt)
+        if md:
+            giris += f" Eksik veri nedeniyle {md.group(1)} olgu analiz dışında bırakıldı (toplam {md.group(2)})."
+            break
+    if kategorik_var:
+        giris += " Kategorik değişkenler referans düzeye göre kukla değişkenlerle kodlandı."
+    giris += " Anlamlılık p < 0.05 ile değerlendirildi."
+    model_c = f"Model {'anlamlıydı' if m_anl else 'anlamlı değildi'} ({model_ist})."
+    if not m_anl:
+        model_c += (" Model bütün olarak anlamlı olmadığından tek tek katsayılara ilişkin sonuçlar dikkatle "
+                    "yorumlanmalıdır.")
+    if hl_ki is not None:
+        hp = ("<" + hl_d) if hl_is == "<" else hl_d
+        model_c += f" Hosmer-Lemeshow uyum iyiliği testi: χ²({hl_df})={hl_ki}, {p_yaz(hp)}."
+    model_c += f" Modelin doğru sınıflama oranı %{dogru} idi."
+
+    parca = ["## Bulgular", "", giris, "", model_c, ""]
+    for c in anlamli:
+        parca += [c, ""]
+    if degil:
+        if anlamli:
+            parca += [f"Şu değişkenler {bv} değişkeninde {olay} olma olasılığıyla anlamlı bir ilişki göstermedi: "
+                      + "; ".join(degil) + ".", ""]
+        else:
+            parca += [f"Modeldeki değişkenlerin hiçbiri {bv} değişkeninde {olay} olma olasılığıyla anlamlı bir ilişki "
+                      "göstermedi: " + "; ".join(degil) + ".", ""]
+    if hesapsiz:
+        parca += ["Şu katsayılar hesaplanmadı: " + ", ".join(hesapsiz) + ".", ""]
+    parca += ["Not: Olasılık oranları (OR) değişkenler arasındaki ilişkiyi gösterir; neden-sonuç ilişkisi olarak "
+              "yorumlanmamalıdır.", ""]
+    parca += ["### Özet", "", f"- **Model**: {model_ist}, n={n} → {'anlamlı' if m_anl else 'anlamlı değil'}"] + ozet + [""]
+    if notlar:
+        parca += ["### Araştırmacı notları", ""] + [f"- {x}" for x in notlar] + [""]
+    return "\n".join(parca)
+
+
 # ---------------------------------------------------------------- tanımlayıcı
 def tanimlayici_yorumu(bas, govde, etiket):
     i_t = bas.index("Toplam") if "Toplam" in bas else 1
@@ -430,7 +705,11 @@ def main():
     bas, govde = tablo_oku(kaynak)
     if "Test" in bas or "p (Holm)" in bas:
         hata("eski tablo düzeni (Test / p (Holm) sütunları) artık desteklenmiyor; tabloyu yeniden üretin")
-    if bas and bas[0] == "Değişken çifti":
+    if lojistik_mu(bas):
+        metin = lojistik_yorumu(bas, govde, kaynak, etiket)
+    elif regresyon_mu(bas, kaynak):
+        metin = regresyon_yorumu(bas, govde, kaynak, etiket)
+    elif bas and bas[0] == "Değişken çifti":
         metin = korelasyon_yorumu(bas, govde, kaynak)
     elif "p" in bas:
         metin = karsilastirma_yorumu(bas, govde, etiket, etiket.get(a.grup, a.grup) if a.grup else None, kaynak)

@@ -9,7 +9,7 @@
       "name": "biyoistatistik",
       "source": "./plugins/biyoistatistik",
       "description": "SPSS ile doğrulanmış veri kontrolü, temizleme, tanımlayıcı istatistik, grup karşılaştırması, korelasyon, tablo ve Bulgular metni",
-      "version": "0.3.0"
+      "version": "0.4.0"
     }
   ]
 }

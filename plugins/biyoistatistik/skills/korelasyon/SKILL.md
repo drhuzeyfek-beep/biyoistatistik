@@ -1,6 +1,6 @@
 ---
 name: korelasyon
-description: veri-temizle ile üretilen temiz.sav üzerinde sayısal değişken çiftleri arasındaki korelasyonu hesaplar. Her çift için sabit kural: çiftte en az 10 olgu varsa ve iki değişken de Shapiro-Wilk p≥0,05 ise Pearson, aksi halde Spearman. Eksik veri çift bazında dışlanır; çoklu karşılaştırma için Holm sonucu araştırmacı notunda verilir. Sayılar SPSS CORRELATIONS / NONPAR CORR çıktısından alınır; istenirse (--dogrula) her sayı Python'da bağımsız hesaplanıp SPSS'le karşılaştırılır ve tek uyumsuzlukta tablo yazılmaz.
+description: Biyoistatistik akışının 3. adımı (analiz). veri-temizle ile üretilen temiz.sav üzerinde sayısal değişken çiftleri arasındaki korelasyonu hesaplar. Her çift için sabit kural — çiftte en az 10 olgu varsa ve iki değişken de Shapiro-Wilk p≥0,05 ise Pearson, aksi halde Spearman. Eksik veri çift bazında dışlanır; çoklu karşılaştırma için Holm sonucu araştırmacı notunda verilir. Sayılar SPSS CORRELATIONS / NONPAR CORR çıktısından alınır; istenirse (--dogrula) her sayı Python'da bağımsız hesaplanıp SPSS'le karşılaştırılır ve tek uyumsuzlukta tablo yazılmaz.
 argument-hint: "[veri-adi] [degisken1,degisken2,...]"
 allowed-tools: Bash("${CLAUDE_PLUGIN_ROOT}/ortak/spss_py.sh" *)
 ---
