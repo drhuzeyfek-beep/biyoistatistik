@@ -2,9 +2,19 @@
   "name": "biyoistatistik",
   "displayName": "Biyoistatistik",
   "version": "0.4.0",
-  "description": "SPSS ile hipotez planı, veri kontrolü, veri temizleme, tanımlayıcı istatistik, grup karşılaştırması (iki ve çok grup), korelasyon, Word/Excel tablo hazırlama ve Bulgular metni. Her adım sabit kurallıdır, istenirse SPSS'ten bağımsız Python hesabıyla doğrulanır ve kayıt altına alınır.",
+  "description": "SPSS ile hipotez planı, veri kontrolü, veri temizleme, tanımlayıcı istatistik, grup karşılaştırması (iki ve çok grup), korelasyon, çoklu doğrusal ve ikili lojistik regresyon, Word/Excel tablo hazırlama ve Bulgular metni. Her adım sabit kurallıdır, istenirse SPSS'ten bağımsız Python hesabıyla doğrulanır ve kayıt altına alınır.",
   "author": {
     "name": "drhuz"
   },
-  "keywords": ["biyoistatistik", "spss", "tip", "veri-temizleme", "istatistik", "karsilastirma", "korelasyon"]
+  "keywords": [
+    "biyoistatistik",
+    "spss",
+    "tip",
+    "veri-temizleme",
+    "istatistik",
+    "karsilastirma",
+    "korelasyon",
+    "regresyon",
+    "lojistik"
+  ]
 }

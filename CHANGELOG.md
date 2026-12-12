@@ -1,5 +1,10 @@
 # Değişiklik kaydı
 
+## Yayımlanmamış
+
+### Düzeltilen
+- README: regresyon ve lojistik komut tablosuna ve klasör düzenine eklendi; "Planlanan" satırından çıkarıldı. `plugin.json` açıklaması ve anahtar kelimeleri güncellendi.
+
 ## 0.4.0 — 2026-12-10
 
 ### Yeni
