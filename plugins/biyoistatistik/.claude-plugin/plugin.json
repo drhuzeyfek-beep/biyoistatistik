@@ -1,7 +1,7 @@
 {
   "name": "biyoistatistik",
   "displayName": "Biyoistatistik",
-  "version": "0.11.0",
+  "version": "0.12.0",
   "description": "SPSS ile hipotez ve analiz planı, veri kontrolü, veri temizleme, tanımlayıcı istatistik, grup karşılaştırması (iki ve çok grup), korelasyon, çoklu doğrusal ve ikili lojistik regresyon, eşleştirilmiş / tekrarlı ölçüm karşılaştırması, ROC analizi, sağkalım analizi (Kaplan-Meier, log-rank, Cox), makale şekilleri (ROC eğrisi, kutu grafiği, Kaplan-Meier eğrileri, OR/HR orman grafiği; 600 dpi PNG/TIFF, SVG, Word), Word/Excel tablo hazırlama, Bulgular metni ve İstatistiksel analiz (yöntem) metni. Her adım sabit kurallıdır, istenirse SPSS'ten bağımsız Python hesabıyla doğrulanır ve kayıt altına alınır.",
   "author": {
     "name": "drhuz"

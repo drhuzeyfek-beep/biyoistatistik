@@ -34,7 +34,7 @@ TERIM = [
     ('tekrarli', 'tekrarli olcumler ANOVA', r"tekrarli olcum(ler|lu)?\s*(icin\s+)?(anova|varyans analizi)|repeated[- ]measures\s+(anova|analysis of variance)"),
     ('greenhouse', 'Greenhouse-Geisser duzeltmesi', r"greenhouse[- ]geisser"),
     ('mauchly', 'Mauchly kuresellik testi', r"mauchly"),
-    ('anova', 'tek yonlu ANOVA', r"\banova\b|varyans analizi|analysis of variance"),
+    ('anova', 'tek yonlu ANOVA', r"\banova\b|(?<!ko)varyans analizi|analysis of variance"),  # 'kovaryans analizi' ANCOVA'dir
     # 'Wilcoxon sira toplami' Mann-Whitney ile aynidir; isaretli sira testinden once ayrilir
     ('mann_whitney', 'Mann-Whitney U testi', r"(wilcoxon[- ])?mann[- ]whitney|wilcoxon\s+(rank[- ]sum|sira toplam\w*|siralar toplam\w*)"),
     ('wilcoxon', 'Wilcoxon isaretli siralar testi', r"wilcoxon"),

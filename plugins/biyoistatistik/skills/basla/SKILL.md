@@ -23,6 +23,7 @@ Argüman: $ARGUMENTS
    3b. `grafik`: makale şekilleri (ROC eğrisi, kutu grafiği, Kaplan-Meier eğrileri, orman grafiği); 600 dpi PNG/TIFF ve Word.
    4. `tablo-yorumla`: tek tablodan Bulgular metni ve Word dosyası. `bulgular`: araştırmacının seçtiği analizleri tek Bulgular belgesinde, sırayla tablo numarası vererek akademik dille birleştirir.
    5. `yontem`: yapılan analizlerin kayıtlarından makalenin "İstatistiksel analiz" bölümü (Türkçe ve/veya İngilizce).
+   6. `editor`: araştırmacının yazdığı makalenin tamamını editör / istatistik hakemi gözüyle değerlendirir; sayılar doğrulanmış tablolarla karşılaştırılır.
    - Testi betik sabit kuralla seçer. Sayılar SPSS çıktısından gelir, istenirse Python'la bağımsız doğrulanır. Veriyle ilgili hiçbir kararı asistan kendisi vermez.
    - Sonuçlar `analiz/<ad>/sonuc/` klasöründe toplanır.
 2. **Veri dosyasını belirle.**

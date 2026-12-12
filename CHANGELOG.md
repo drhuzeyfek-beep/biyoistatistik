@@ -1,5 +1,15 @@
 # Değişiklik kaydı
 
+## 0.12.0 — 2026-12-12
+
+### Yeni
+- **Editör değerlendirmesi** (`/biyoistatistik:editor <ad> <makale.docx>`): araştırmacının yazdığı makalenin tamamı editör / istatistik hakemi gözüyle değerlendirilir. İki katman:
+  - `makale_denetle.py` (mekanik): Word (.docx; üst simge atıflar tanınır) ya da .md makaleyi bölümlere ayırır (Özet ve yapılandırılmış özet alt başlıkları, Giriş, Yöntem, Bulgular, Tartışma, Sonuç, Kaynaklar). **KESİN**: Bulgular, makale tabloları ve Özet'in Bulgular kısmında doğrulanmış tabloların hiçbirinde olmayan sayı; Yöntem'de bu projede kullanılmamış yöntem adı. **SOR**: yuvarlanmış değer, Özet / Sonuç'ta Bulgular'da olmayan sayı, Tartışma'da atıfsız ve tablolarda olmayan sayı, "(Tablo N)" atfıyla başka analizin sayısı, kesin p yerine eşik, bölüme özgü dil kalıpları (Bulgular: bulgular_yaz kuralları; Özet, Tartışma, Sonuç: neden-sonuç, eğilim, "fark yok", NS, GA-test; atıflı Tartışma cümleleri hariç), Yöntem'de anlatılmamış kullanılan test, makalede hiçbir sonucu geçmeyen analiz, tablo / şekil atıf düzeni. Giriş ve Yöntem sayıları, tarih bağlamındaki yıllar ve atıflar denetlenmez; rapor "Denetlenmeyenler"i açıkça yazar. Çıkış 1 yalnız KESİN bulguda.
+  - Skill (asistan okuması): amaç → bulgu → sonuç zinciri, verinin ötesine geçen iddia (tasarıma göre), Tartışma'nın bulgulara dayanması, özet-gövde uyumu, kısıtlılıklar, raporlama kılavuzu (STROBE / CONSORT / STARD; yalnız açıkça eksik görünen temel maddeler). Her madde paragraf kimliği ve alıntıyla, Majör / Minör. Betik listeleri değiştirilmeden aktarılır; değerlendirme "model değerlendirmesi" diye etiketlenir. Makale yeniden yazılmaz, bulgulara bakarak yeni analiz önerilmez, kaynak önerilmez.
+
+### Düzeltme
+- `yontem_topla` yöntem denetimi: "kovaryans analizi" (ANCOVA) ayrıca "tek yönlü ANOVA" sayılıyordu ("varyans analizi" alt dizesi).
+
 ## 0.11.0 — 2026-12-12
 
 ### Yeni
