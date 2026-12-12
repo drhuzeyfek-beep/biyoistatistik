@@ -68,6 +68,7 @@ Argümanlar: $ARGUMENTS (ilk kelime veri adı, ikinci kelime grup değişkeni)
    - Çok grup: `tablo.md` (yayın tablosu), `sonuc.json` (tüm kontroller ve tablolar), `*.xml` (SPSS ham çıktısı).
    - Adım 7 başarılıysa: `tablo.docx` (Word, Türkçe biçim, geniş tabloda yatay sayfa) ve `tablo.xlsx` (Excel).
 9. Sonraki adım: Bulgular metni için `/biyoistatistik:tablo-yorumla <ad> karsilastirma/<grup>`. Kullanıcı isterse çalıştır; kendiliğinden başlatma.
+10. Şekil seçeneğini bir cümleyle hatırlat: sayısal değişkenler için kutu grafiği (`/biyoistatistik:grafik <ad> kutu`), kategorik değişkenler için yüzde çubuk grafiği (`/biyoistatistik:grafik <ad> cubuk karsilastirma/<grup>`). Hangi değişkenin çizileceğini araştırmacı seçer; "anlamlı çıkanları çizelim" gibi bir öneri yapma.
 
 ## Son adım: sonuç klasörü
 Başarılı bir çalıştırmadan sonra kullanıcının açacağı dosyaları projenin tek klasöründe topla:

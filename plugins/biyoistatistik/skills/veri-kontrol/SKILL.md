@@ -1,6 +1,6 @@
 ---
 name: veri-kontrol
-description: Biyoistatistik akışının 1. adımı (akışa yeni başlanıyorsa önce biyoistatistik:basla; kullanıcı eklentiyi ya da becerileri açıkça istemediyse genel veri temizleme ve istatistik isteklerinde kullanılmaz). Ham Excel veri setini SPSS analizinden önce tarar, karar listesini (kararlar.csv) üretir ve her sorunlu hücre için kararı kullanıcıya sorarak listeye yazar. Eksik veri kodlarını (999, "-"), sayı olmayan hücreleri, ölçüm sınırı altı değerleri (<0,5), aykırı ve imkansız değerleri, tekrar eden hasta numaralarını bulur. Veri temizlemenin ilk adımı; betiği çalıştırmadan önce ana ve yan hipotezleri sorup bunlara uygun analizleri önerir.
+description: Biyoistatistik akışının 1. adımı (akışa yeni başlanıyorsa önce biyoistatistik:basla; kullanıcı eklentiyi ya da becerileri açıkça istemediyse genel veri temizleme ve istatistik isteklerinde kullanılmaz). Ham Excel veri setini SPSS analizinden önce tarar, karar listesini (kararlar.csv) üretir ve her sorunlu hücre için kararı kullanıcıya sorarak listeye yazar. Eksik veri kodlarını (999, "-"), sayı olmayan hücreleri, ölçüm sınırı altı değerleri (<0,5), aykırı ve imkansız değerleri, tekrar eden hasta numaralarını bulur. Veri temizlemenin ilk adımı; betiği çalıştırmadan önce hipotezler.md varsa planı gösterip onaylatır, yoksa ana ve yan hipotezleri sorup bunlara uygun analizleri önerir.
 argument-hint: "[veri.xlsx]"
 allowed-tools: Bash("${CLAUDE_PLUGIN_ROOT}/ortak/spss_py.sh" *)
 ---
@@ -17,10 +17,14 @@ Excel dosyası: $ARGUMENTS
 - Ad, soyad, TC, telefon gibi kimlik bilgilerini sohbete yazma.
 - Dosya yolu verilmemişse sor.
 - Adım 0 (hipotezler ve analiz önerisi) bitmeden hiçbir betik çalıştırma, veriye dokunma.
-- Kendi Python ya da SPSS betiğini yazma, pandas gibi paket kurmaya çalışma. Yalnızca bu becerideki komutları kullan.
+- Veriye dokunan her iş (okuma, sayma, temizleme, analiz) yalnızca bu becerideki komutlarla yapılır. Veri için kendi Python ya da SPSS betiğini yazma, pandas gibi paket kurmaya çalışma. Veriye dokunmayan işlerde (açıklama, soru cevaplama) serbestsin.
 
 ## Adımlar
-0. **Hipotezler ve analiz önerisi (veri düzenlemeden önce).** Önce kullanıcıya sor:
+0. **Hipotezler ve analiz önerisi (veri düzenlemeden önce).**
+   - `${CLAUDE_PROJECT_DIR}/analiz/<ad>/hipotezler.md` (`<ad>` Adım 1'deki gibi) zaten varsa (ör. `/biyoistatistik:hipotez` ile yazılmış): hipotezleri yeniden sorma. Planı kısaca göster, onaylanırsa Adım 1'e geç. Araştırmacı planı değiştirmek isterse `/biyoistatistik:hipotez` becerisini öner; değişiklik orada tarihli revizyon olarak eklenir. Dosyanın üzerine yazma.
+   - Araştırmacı hipotezini kuramıyorsa ya da "ne yapabilirim?" diye soruyorsa `/biyoistatistik:hipotez` becerisini öner (çalışmanın amacına ve değişkenlerin yapısına göre hipotez önerir).
+
+   Dosya yoksa önce kullanıcıya sor:
    - Ana hipotez: hangi sonuç, hangi grup ya da maruziyete göre? (ör. "Tedavi grubunda sistolik KB kontrol grubundan farklıdır")
    - Yan hipotezler (varsa).
    - Birincil sonuç değişkeni ve grup değişkeni (Excel'deki sütun adlarıyla).
@@ -35,15 +39,18 @@ Excel dosyası: $ARGUMENTS
    | İki sürekli değişken arasında ilişki | Pearson / Spearman korelasyon | `/biyoistatistik:korelasyon` |
    | Birden çok değişkenin sürekli bir sonuca etkisi | çoklu doğrusal regresyon | `/biyoistatistik:regresyon` |
    | İkili sonucun (var/yok) belirleyicileri | ikili lojistik regresyon | `/biyoistatistik:lojistik` |
-   | Bir ölçümün tanı değeri | ROC analizi, eğri altı alan, kesim noktası | yok |
-   | Aynı hastada tekrarlı ölçüm (önce/sonra) | eşleştirilmiş t, Wilcoxon, McNemar | yok |
+   | Bir ölçümün tanı değeri | ROC analizi, eğri altı alan (DeLong GA), Youden kesim noktası, AUC karşılaştırması | `/biyoistatistik:roc` |
+   | Aynı hastada iki zaman (önce/sonra) | eşleştirilmiş t, Wilcoxon işaretli sıralar, McNemar, McNemar-Bowker | `/biyoistatistik:eslestirilmis` |
+   | Aynı hastada üç ve daha fazla zaman | tekrarlı ölçümler ANOVA, Friedman, Cochran Q | `/biyoistatistik:eslestirilmis` |
+   | Olaya kadar geçen süre (sağkalım), grupların sağkalımı, sağkalımla ilişkili etkenler | Kaplan-Meier, log-rank, Cox orantılı hazard regresyonu | `/biyoistatistik:sagkalim` |
 
    - "yok" olanları açıkça söyle: eklentinin doğrulamalı akışında henüz yoktur; SPSS'te ayrıca yapılabilir ama bu eklentinin doğrulamasından geçmez.
    - Kesin testi sen seçme. İki/çok grup testleri karşılaştırma betiğinin sabit kuralıyla seçilir; burada yalnızca analiz türünü öner.
    - Hipotez verilmezse yalnızca tanımlayıcı istatistiği öner, uydurma hipotez kurma.
-   - Kullanıcı planı onaylayınca hipotezleri (kullanıcının kendi ifadeleriyle) ve onaylanan planı `${CLAUDE_PROJECT_DIR}/analiz/<ad>/hipotezler.md` dosyasına yaz (`<ad>` Adım 1'deki gibi), sonra Adım 1'e geç.
+   - Kullanıcı planı onaylayınca hipotezleri (kullanıcının kendi ifadeleriyle) ve onaylanan planı `${CLAUDE_PROJECT_DIR}/analiz/<ad>/hipotezler.md` dosyasına yaz (`<ad>` Adım 1'deki gibi), sonra Adım 1'e geç. Biçim `hipotez` becerisiyle aynı olsun: `# Hipotezler ve analiz planı: <ad>`, `Plan tarihi: <YYYY-AA-GG> (analizlerden önce)`, `## Hipotezler` tablosu (No, Ana/yan, Hipotez, Sonuç değişkeni, Grup / açıklayıcılar, Analiz, Eklentide) ve `## Revizyonlar` (ilk yazımda "yok").
 1. Veri adı `<ad>` = Excel dosyasının uzantısız adı. Çıktı klasörü: `${CLAUDE_PROJECT_DIR}/analiz/<ad>/_calisma/kontrol`.
 2. Bu klasörde `kararlar.csv` zaten varsa ve karar sütunu doluysa, üzerine yazmadan önce kullanıcıya sor. Yeniden üretmek yazılmış kararları siler.
+   - Veri uzun biçimde mi (her hasta-zaman ayrı satır, aynı hasta numarası her zamanda tekrar eder)? Plan tekrarlı ölçüm içeriyorsa ya da hipotez adımındaki değişken özetinde `kimlik tekrar ediyor` notu çıktıysa araştırmacıya sor; tahminle karar verme. Uzunsa zaman sütununu da sor (başlık ya da sütun harfi) ve 3. adımdaki komutun sonuna `--zaman "<zaman sütunu>"` ekle. Bu durumda yalnızca aynı hastanın AYNI zamandaki tekrarları sorun sayılır.
 3. Çalıştır:
    ```bash
    "${CLAUDE_PLUGIN_ROOT}/ortak/spss_py.sh" "${CLAUDE_PLUGIN_ROOT}/ortak/karar_uret.py" "<excel yolu>" "${CLAUDE_PROJECT_DIR}/analiz/<ad>/_calisma/kontrol"

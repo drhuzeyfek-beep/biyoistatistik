@@ -1,7 +1,9 @@
 # -*- coding: utf-8 -*-
 # Karar listesi uretir: supheli her hucre tek satir. Hekim 'karar' sutununu doldurur.
 # Hicbir deger burada degistirilmez. Temizlik betigi bu listeyi ve plan.json'u okur.
-# Kullanim: python karar_uret.py veri.xlsx [cikti_klasoru]
+# Kullanim: python karar_uret.py veri.xlsx [cikti_klasoru] [--zaman <sutun>]
+#   --zaman: uzun bicimli veri (her hasta-zaman bir satir). Kimlik tekrari ancak ayni hasta AYNI zamanda birden
+#            fazla satirdaysa sorun sayilir. Sutun baslik, SPSS adi ya da harfle verilir; plan.json'a yazilir.
 import sys, os, io, csv, json, hashlib
 from collections import defaultdict, Counter
 from xlsx_oku import oku, tablo, fold, col_name
@@ -31,8 +33,14 @@ def sha256(path):
     return h.hexdigest()
 
 def main():
-    src = os.path.abspath(sys.argv[1])
-    out = sys.argv[2] if len(sys.argv) > 2 else os.path.join(os.path.dirname(src), 'kontrol')
+    arg = sys.argv[1:]; zaman = None
+    if '--zaman' in arg:
+        i = arg.index('--zaman')
+        if i + 1 >= len(arg):
+            print('HATA: --zaman icin sutun verilmeli'); sys.exit(2)
+        zaman = arg[i + 1]; del arg[i:i + 2]
+    src = os.path.abspath(arg[0])
+    out = arg[1] if len(arg) > 1 else os.path.join(os.path.dirname(src), 'kontrol')
     os.makedirs(out, exist_ok=True)
     sh = [s for s in oku(src) if s['state'] == 'visible' and s['cells']][0]
     headers, rows, bos, hdr = tablo(sh)
@@ -42,6 +50,14 @@ def main():
         ad[c] = spss_ad(h, kull)
         prof[c] = profil(c, h, ad[c], rows)
     idc, ozet, bul, notlar, metin = analiz(headers, rows)
+    zc = None
+    if zaman is not None:
+        zf = fold(zaman)
+        zc = next((c for c in sorted(headers) if fold(headers[c] or '') == zf or fold(ad[c]) == zf or col_name(c) == zaman.upper()), None)
+        if zc is None:
+            print('HATA: zaman sutunu bulunamadi: %s' % zaman); sys.exit(2)
+        if not idc:
+            print('HATA: uzun bicim icin kimlik (hasta no) sutunu gerekli, bulunamadi'); sys.exit(2)
 
     def hno(r):
         if idc and idc in rows[r]:
@@ -122,18 +138,21 @@ def main():
         grp = defaultdict(list)
         for r in sorted(rows):
             if idc in rows[r]:
-                grp[goster(*rows[r][idc])].append(r)
-        for k, rs in grp.items():
+                # uzun bicimde anahtar (hasta, zaman): ayni hastanin farkli zamanlardaki satirlari tekrar degildir
+                z = goster(*rows[r][zc]) if (zc and zc in rows[r]) else None
+                grp[(goster(*rows[r][idc]), z)].append(r)
+        for (k, z), rs in grp.items():
+            kz = ('%s (zaman %s)' % (k, z if z is not None else 'bos')) if zc else k
             if len(rs) < 2:
                 continue
             for r in rs:
                 ayni = [q for q in rs if q != r and rows[q] == rows[r]]
                 if ayni:
                     on = 'SATIR_SIL' if any(q < r for q in ayni) else 'TUT'
-                    s = 'hasta_no %s tekrar; satir %s ile birebir ayni' % (k, ', '.join(map(str, ayni)))
+                    s = 'hasta_no %s tekrar; satir %s ile birebir ayni' % (kz, ', '.join(map(str, ayni)))
                 else:
                     on = '?'
-                    s = 'hasta_no %s tekrar; diger satir(lar): %s, degerler farkli' % (k, ', '.join(str(q) for q in rs if q != r))
+                    s = 'hasta_no %s tekrar; diger satir(lar): %s, degerler farkli' % (kz, ', '.join(str(q) for q in rs if q != r))
                 ekle(r, idc, k, s, on, SEC_TEKRAR)
 
     liste = []
@@ -148,6 +167,7 @@ def main():
 
     plan = {'kaynak': src, 'sha256': sha256(src), 'sayfa': sh['name'], 'baslik_satiri': hdr,
             'kimlik_sutunu': ad.get(idc) if idc else None, 'bos_satirlar': bos,
+            'zaman_sutunu': ad.get(zc) if zc else None,
             'degiskenler': [{'sutun': col_name(c), 'c': c, 'baslik': headers[c] or col_name(c), 'spss_ad': ad[c],
                              'tip': prof[c]['tip'], 'kategori_esle': kat_esle.get(c, {})} for c in sorted(headers)]}
     with io.open(os.path.join(out, 'plan.json'), 'w', encoding='utf-8') as f:

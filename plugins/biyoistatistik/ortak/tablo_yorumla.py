@@ -283,6 +283,348 @@ def karsilastirma_yorumu(bas, govde, etiket, grup_ad, kaynak):
     return "\n".join(parca)
 
 
+# ---------------------------------------------------------------- eşleştirilmiş (tekrarlı ölçüm)
+def eslestirilmis_mi(bas):
+    return len(bas) > 3 and bas[0] == "Değişken" and bas[1] == "n" and (
+        "Fark (%95 GA)" in bas or "Anlamlı ikili farklar" in bas)
+
+
+def eslestirilmis_yorumu(bas, govde, etiket, kaynak):
+    """| Değişken | n | Zaman1 | Zaman2 | [Zaman3 ...] | Fark (%95 GA) ya da Anlamlı ikili farklar | Etki büyüklüğü | p |"""
+    i_p = bas.index("p")
+    i_e = next((i for i, b in enumerate(bas) if b.startswith("Etki")), None)
+    i_f = bas.index("Fark (%95 GA)") if "Fark (%95 GA)" in bas else None
+    i_ik = bas.index("Anlamlı ikili farklar") if "Anlamlı ikili farklar" in bas else None
+    son = min(i for i in (i_p, i_e, i_f, i_ik) if i is not None)
+    zaman = bas[2:son]
+    if len(zaman) < 2:
+        hata("eşleştirilmiş tabloda en az iki zaman sütunu olmalı")
+    lej = lejant_oku(kaynak)
+    holm = holm_notu(kaynak)
+    holm_kayip = set(holm or [])
+    holm_gorulen = set()
+    anlamli, degil, hesapsiz, kayip, ozet = [], [], [], [], []
+    for o in satirlari_grupla(govde):
+        r = o["satir"]
+        ad = r[0]
+        ad_g = etiket.get(ad, ad)
+        n = r[1].strip()
+        mp = P_HUCRE.match(r[i_p].strip() if i_p < len(r) else "")
+        p, harf = mp.group(1).strip(), mp.group(2)[:1]
+        if p in TIRE:
+            hesapsiz.append(ad_g)
+            ozet.append(f"- **{ad_g}**: p hesaplanmadı")
+            continue
+        if harf and harf not in lej:
+            hata(f"{ad}: p dipnotu '{harf}' tablo altındaki açıklamalarda yok")
+        bilgi = lej.get(harf, {"test": "", "ikili": None, "degerler": None})
+        test = bilgi["test"]
+        etki = r[i_e].strip() if i_e is not None and i_e < len(r) else ""
+        anl = p_anlamli(p)
+        holm_d = ad in holm_kayip
+        if holm_d:
+            holm_gorulen.add(ad)
+            if not anl:
+                hata(f"{ad}: Holm notunda anlamlılığını yitirdiği yazıyor ama düzeltilmemiş p anlamlı değil")
+        parantez = ", ".join(x for x in (test, f"n={n}" if n else "", p_yaz(p)) if x) + (f"; {etki}" if etki else "")
+        karar = "anlamlı" if anl else "anlamlı değil"
+        if holm_d:
+            karar += " (Holm düzeltmesi sonrasında anlamlı değil)"
+        ozet.append(f"- **{ad_g}**: " + (f"{test}, " if test else "") + f"{p_yaz(p)} → {karar}")
+        if not anl:
+            degil.append(f"{ad_g} ({p_yaz(p)})")
+            continue
+        if holm_d:
+            kayip.append(ad_g)
+        ek = " Bu fark Holm düzeltmesi sonrasında anlamlılığını yitirdi." if holm_d else ""
+        ikili = r[i_ik].strip() if i_ik is not None and i_ik < len(r) else ""
+        yontem = f" ({bilgi['ikili']})" if bilgi["ikili"] else ""
+        ik_cumle = ""
+        if i_ik is not None:
+            if ikili and ikili not in TIRE and ikili != "yok":
+                ik_cumle = f" İkili karşılaştırmalarda{yontem} anlamlı fark saptanan zaman çiftleri: {ikili}."
+            elif ikili == "yok":
+                ik_cumle = f" İkili karşılaştırmalarda{yontem} anlamlı fark saptanan zaman çifti bulunmadı."
+        if o["alt"]:  # kategorik
+            parcalar = [f"{a[0]}: " + ", ".join(f"{z} {a[2 + k]}" for k, z in enumerate(zaman)) for a in o["alt"]]
+            anlamli.append(f"{ad_g} dağılımı zamanlar arasında anlamlı farklılık gösterdi ({parantez}). "
+                           f"Dağılım [{bilgi['degerler'] or 'n (%)'}] — " + "; ".join(parcalar) + "." + ik_cumle + ek)
+            continue
+        hc = [hucre_coz(r[2 + k]) for k in range(len(zaman))]
+        tur = bilgi["degerler"] or hc[0]["tur"]
+        degerler = "; ".join(f"{z} {h['deger']}" for z, h in zip(zaman, hc))
+        cumle = f"{ad_g} zamanlar arasında anlamlı değişim gösterdi ({parantez})."
+        if len(zaman) == 2:
+            a, b = hc
+            if a["ilk"] is not None and b["ilk"] is not None and a["ilk"] != b["ilk"]:
+                cumle += f" Değerler {zaman[1]} ölçümünde {'daha düşüktü' if b['ilk'] < a['ilk'] else 'daha yüksekti'}"
+            else:
+                cumle += " Ölçüm değerleri"
+            cumle += f" [{tur}: {degerler}]."
+            fark = r[i_f].strip() if i_f is not None and i_f < len(r) else ""
+            if fark and fark not in TIRE:
+                cumle += f" Fark ({zaman[1]} − {zaman[0]}): {fark}."
+        else:
+            cumle += f" Ölçüm değerleri [{tur}]: {degerler}." + ik_cumle
+        anlamli.append(cumle + ek)
+    bilinmeyen = sorted(holm_kayip - holm_gorulen)
+    if bilinmeyen:
+        hata("Holm notundaki değişken(ler) tabloda yok: " + ", ".join(bilinmeyen))
+    giris = (f"Aynı hastalarda {liste_yaz(zaman)} ölçümleri karşılaştırıldı. Anlamlılık düzeltilmemiş p < 0.05 ile "
+             "değerlendirildi; her değişken için kullanılan test ve analize giren hasta sayısı (n) tabloda belirtilmiştir.")
+    parca = ["## Bulgular", "", giris, ""]
+    if anlamli:
+        for c in anlamli:
+            parca += [c, ""]
+    else:
+        parca += ["Hiçbir değişkende zamanlar arasında anlamlı fark saptanmadı.", ""]
+    if degil:
+        parca += ["Şu değişkenlerde zamanlar arasında anlamlı fark saptanmadı: " + "; ".join(degil) + ".", ""]
+    if hesapsiz:
+        parca += ["Şu değişkenler için p değeri hesaplanmadı: " + ", ".join(hesapsiz) + ".", ""]
+    if holm is None:
+        parca += ["Not: Değişkenler arası çoklu karşılaştırma düzeltmesine ilişkin bilgi tabloda yer "
+                  "almadığından sonuçlar düzeltilmemiş p değerlerine göre verilmiştir.", ""]
+    elif not holm:
+        parca += ["Not: Değişkenler arası çoklu karşılaştırma için Holm düzeltmesi uygulandığında hiçbir "
+                  "değişkenin anlamlılık kararı değişmedi.", ""]
+    else:
+        parca += ["Not: Değişkenler arası çoklu karşılaştırma için Holm düzeltmesi uygulandığında "
+                  + liste_yaz(kayip) + " anlamlılığını yitirdi; bu sonuçlar keşif niteliğinde "
+                  "yorumlanmalıdır.", ""]
+    parca += ["### Özet", ""] + ozet + [""]
+    return "\n".join(parca)
+
+
+# ---------------------------------------------------------------- ROC
+def roc_mu(bas):
+    return len(bas) > 3 and bas[0] == "Belirteç" and "AUC (%95 GA)" in bas
+
+
+def ikinci_tablo(kaynak, ilk):
+    """'| <ilk> |' ile başlayan ikinci tabloyu okur (yoksa None)."""
+    satirlar = kaynak.splitlines()
+    for i, l in enumerate(satirlar):
+        if l.strip().startswith(f"| {ilk} |"):
+            return tablo_oku("\n".join(satirlar[i:]))
+    return None
+
+
+def holm_satiri(kaynak, etiket_):
+    """'Çoklu karşılaştırma (<etiket_>): ...' satırından Holm sonucu: None / [] / [ad, ...]"""
+    for l in kaynak.splitlines():
+        if f"Çoklu karşılaştırma ({etiket_})" in l:
+            if "anlamlılık kararı değişen" in l:
+                return []
+            m = re.search(r"anlamlılığını yitiren:\s*(.+?)\.?\s*$", l)
+            return [s.strip() for s in m.group(1).split(",")] if m else None
+    return None
+
+
+def roc_yorumu(bas, govde, kaynak):
+    """| Belirteç | n (pozitif/negatif) | AUC (%95 GA) | p | Kesim noktası | Duyarlılık (%) | Özgüllük (%) | PPV (%) | NPV (%) |
+    ve varsa | Karşılaştırma | n (pozitif/negatif) | AUC farkı (%95 GA) | p |"""
+    gerek = ["n (pozitif/negatif)", "AUC (%95 GA)", "p", "Kesim noktası", "Duyarlılık (%)", "Özgüllük (%)", "PPV (%)", "NPV (%)"]
+    eks = [g for g in gerek if g not in bas]
+    if eks:
+        hata("ROC tablosunda sütun eksik: " + ", ".join(eks) + " (tablo elle değiştirilmiş olabilir; roc yeniden çalıştırılmalı)")
+    ix = {g: bas.index(g) for g in gerek}
+    # araştırmacı notunda da "Pozitif durum:" var; tablo altındaki (makaleye giden) satır okunur
+    mp_ = re.search(r"^Pozitif durum:\s*(.+?)\s*=\s*(.+?)\.", kaynak, re.M)
+    if not mp_:
+        hata("ROC tablosunda 'Pozitif durum: ...' satırı yok; roc yeniden çalıştırılmalı")
+    durum, pozitif = mp_.group(1).strip(), mp_.group(2).strip()
+    holm_b, holm_k = holm_satiri(kaynak, "belirteç"), holm_satiri(kaynak, "karşılaştırma")
+    anlamli, degil, ozet = [], [], []
+    for r in govde:
+        ad = r[0]
+        h = lambda g: r[ix[g]].strip()
+        mp = P_HUCRE.match(h("p"))
+        p = mp.group(1).strip()
+        m_auc = re.match(r"^(-?[\d.]+)\s*\((.*)\)$", h("AUC (%95 GA)"))
+        if not m_auc:
+            hata(f"{ad}: AUC hücresi okunamadı: {h('AUC (%95 GA)')}")
+        auc, ga = m_auc.group(1), m_auc.group(2).strip()
+        ga_m = f"%95 GA {ga}" if ga not in TIRE else "tam ayırma; GA hesaplanamadı"
+        n_ = h("n (pozitif/negatif)")
+        holm_d = holm_b is not None and ad in holm_b
+        anl = p_anlamli(p)
+        karar = "anlamlı" if anl else "anlamlı değil"
+        if holm_d:
+            karar += " (Holm düzeltmesi sonrasında anlamlı değil)"
+        ozet.append(f"- **{ad}**: AUC {auc}, {p_yaz(p)} → {karar}")
+        if not anl:
+            degil.append(f"{ad} (AUC {auc}, {p_yaz(p)})")
+            continue
+        c = (f"{ad} için eğri altında kalan alan (AUC) {auc} bulundu ({ga_m}; {p_yaz(p)}; pozitif/negatif n={n_}).")
+        if float(auc) < 0.5:
+            c += " AUC 0.5'in altındadır; belirteç, tabloda belirtilen yönün tersine ayırım yapmaktadır."
+        else:
+            c += (f" Youden indeksine göre kesim noktası {h('Kesim noktası')} olup bu noktada duyarlılık %{h('Duyarlılık (%)')}, "
+                  f"özgüllük %{h('Özgüllük (%)')}, pozitif kestirim değeri %{h('PPV (%)')}, negatif kestirim değeri %{h('NPV (%)')} idi.")
+        if holm_d:
+            c += " Bu sonuç Holm düzeltmesi sonrasında anlamlılığını yitirdi."
+        anlamli.append(c)
+    parca = ["## Bulgular", "",
+             f"Belirteçlerin {durum} durumunu (pozitif: {pozitif}) ayırt etme gücü ROC analiziyle değerlendirildi. "
+             "AUC'nin 0.5'ten farkı düzeltilmemiş p < 0.05 ile değerlendirildi; kesim noktası Youden indeksine göre belirlendi.", ""]
+    for c in anlamli:
+        parca += [c, ""]
+    if degil:
+        parca += ["AUC'si 0.5'ten anlamlı farklı bulunmayan belirteç(ler): " + "; ".join(degil) + ".", ""]
+    t2 = ikinci_tablo(kaynak, "Karşılaştırma")
+    if t2:
+        b2, g2 = t2
+        k_anl, k_degil = [], []
+        for r in g2:
+            ad = r[0]
+            p = P_HUCRE.match(r[b2.index("p")].strip()).group(1).strip()
+            fark = r[b2.index("AUC farkı (%95 GA)")].strip()
+            holm_d = holm_k is not None and ad in holm_k
+            ozet.append(f"- **{ad}** (AUC farkı): {p_yaz(p)} → " + ("anlamlı" if p_anlamli(p) else "anlamlı değil")
+                        + (" (Holm düzeltmesi sonrasında anlamlı değil)" if holm_d else ""))
+            if p_anlamli(p):
+                k_anl.append(f"{ad} (fark {fark.replace(' (', ', %95 GA ').rstrip(')')}; {p_yaz(p)})"
+                             + (", Holm düzeltmesi sonrasında anlamlı değil" if holm_d else ""))
+            else:
+                k_degil.append(f"{ad} ({p_yaz(p)})")
+        n2 = g2[0][b2.index("n (pozitif/negatif)")].strip() if g2 else ""
+        parca += [f"AUC'ler tüm belirteçleri olan hastalarda (pozitif/negatif n={n2}) DeLong testiyle karşılaştırıldı; fark ilk belirteç − ikinci belirteç olarak verildi.", ""]
+        if k_anl:
+            parca += ["AUC farkı anlamlı bulunan çiftler: " + "; ".join(k_anl) + ".", ""]
+        if k_degil:
+            parca += ["AUC farkı anlamlı bulunmayan çiftler: " + "; ".join(k_degil) + ".", ""]
+    if holm_b is None and len(govde) > 1:
+        parca += ["Not: Çoklu karşılaştırma düzeltmesine ilişkin bilgi tabloda yer almadığından sonuçlar düzeltilmemiş p değerlerine göre verilmiştir.", ""]
+    parca += ["### Özet", ""] + ozet + [""]
+    return "\n".join(parca)
+
+
+# ---------------------------------------------------------------- sağkalım
+SK_ALT = re.compile(r"^Sağkalım Kaplan-Meier yöntemiyle kestirilmiştir\. Olay: (.+?) = (.+?); .*?Süre: (.+?)\.\s*$", re.M)
+SK_LR = re.compile(r"^ᵃ Log-rank \(Mantel-Cox\) testi: χ²\((\d+)\)=([\d.]+)\.", re.M)
+COX_MODEL = re.compile(r"^Model: χ²\((\d+)\)=([\d.]+), p(<|=)([\d.]+) \(olabilirlik oranı\); −2LL=[\d.]+; n=(\d+) \(olay (\d+)\)", re.M)
+
+
+def sagkalim_mu(bas):
+    return "Olay, n (%)" in bas and "Medyan sağkalım (%95 GA)" in bas
+
+
+def sagkalim_yorumu(bas, govde, kaynak, etiket):
+    """| <grup> | n | Olay, n (%) | Medyan sağkalım (%95 GA) | [Sağkalım t=.., % (%95 GA)] | [p] |
+    + varsa Cox tablosu | Değişken | B | SH | Wald | p | HR | %95 GA (HR) |. HR'ler ilişki olarak yazılır."""
+    ma = SK_ALT.search(kaynak)
+    if not ma:
+        hata("sağkalım tablosunda 'Sağkalım Kaplan-Meier yöntemiyle kestirilmiştir. Olay: ...' satırı yok; sagkalim yeniden çalıştırılmalı")
+    olay_d, olay_k, sure = ma.group(1).strip(), ma.group(2).strip(), ma.group(3).strip()
+    i_n, i_o, i_m = bas.index("n"), bas.index("Olay, n (%)"), bas.index("Medyan sağkalım (%95 GA)")
+    zam = [(i, re.match(r"^Sağkalım t=([\d.]+),", h).group(1)) for i, h in enumerate(bas) if h.startswith("Sağkalım t=")]
+    grup_ad = bas[0]
+    gruplu = "p" in bas
+    parca = ["## Bulgular", "",
+             f"Sağkalım Kaplan-Meier yöntemiyle değerlendirildi (olay: {olay_d} = {olay_k}; süre: {sure})."
+             + (f" {grup_ad} grupları log-rank testiyle karşılaştırıldı; anlamlılık p < 0.05 ile değerlendirildi." if gruplu else ""), ""]
+    ozet = []
+    for r in govde:
+        ad = r[0].strip()
+        n, ol = r[i_n].strip(), r[i_o].strip()
+        mo = re.match(r"^(\d+) \(([\d.]+)\)$", ol)
+        med = r[i_m].strip()
+        c = (f"{ad} grubunda (n={n}) {mo.group(1)} hastada (%{mo.group(2)}) olay gözlendi" if mo and gruplu
+             else f"{n} hastanın {mo.group(1)} tanesinde (%{mo.group(2)}) olay gözlendi" if mo else f"{ad}: olay {ol}")
+        if med.startswith("Ulaşılmadı"):
+            c += "; sağkalım olasılığı izlem süresince 0.5'in altına inmediği için medyan sağkalıma ulaşılmadı"
+        else:
+            mm_ = re.match(r"^([\d.]+)\s*\((.*)\)$", med)
+            if mm_ and mm_.group(2).strip() not in TIRE:
+                c += f"; medyan sağkalım {mm_.group(1)} (%95 GA {mm_.group(2).strip()}) idi"
+            elif mm_:
+                c += f"; medyan sağkalım {mm_.group(1)} idi (güven aralığı hesaplanamadı)"
+        zs = []
+        for i, z in zam:
+            h = r[i].strip()
+            mz = re.match(r"^([\d.]+)\s*\((.*)\)$", h)
+            if mz:
+                zs.append(f"t={z} için %{mz.group(1)}" + (f" (%95 GA {mz.group(2).strip()})" if mz.group(2).strip() not in TIRE else ""))
+        if zs:
+            c += ". Kestirilen sağkalım " + ", ".join(zs) + " olarak bulundu"
+        parca += [c + ".", ""]
+    if gruplu:
+        p = P_HUCRE.match(govde[0][bas.index("p")].strip()).group(1).strip()
+        ml = SK_LR.search(kaynak)
+        ist = (f"log-rank χ²({ml.group(1)})={ml.group(2)}, " if ml else "") + p_yaz(p)
+        genel = len(govde) > 2
+        anl = p_anlamli(p)
+        if genel:
+            ist = "genel karşılaştırma; " + ist
+        parca += [f"{grup_ad} grupları arasında sağkalım açısından {'anlamlı fark bulundu' if anl else 'anlamlı fark bulunmadı'} ({ist}).", ""]
+        ozet.append(f"- **{grup_ad} (log-rank)**: {p_yaz(p)} → {'anlamlı' if anl else 'anlamlı değil'}")
+    t2 = ikinci_tablo(kaynak, "Değişken")
+    if t2:
+        b2, g2 = t2
+        try:
+            i_b, i_p, i_hr = b2.index("B"), b2.index("p"), b2.index("HR")
+        except ValueError:
+            hata("Cox tablosunda B, p ve HR sütunları olmalı")
+        i_ga = next((i for i, h in enumerate(b2) if "GA" in h), None)
+        mm = COX_MODEL.search(kaynak)
+        if not mm:
+            hata("Cox tablosunda 'Model: χ²(..)=.., p..; −2LL=..; n=.. (olay ..)' satırı yok; sagkalim yeniden çalıştırılmalı")
+        df, ki, p_is, p_d, n, n_ol = mm.groups()
+        mp_ = ("<" + p_d) if p_is == "<" else p_d
+        anlamli, degil = [], []
+
+        def isle(ad, r, kat=None, ref=None):
+            hr, b = r[i_hr].strip(), r[i_b].strip()
+            p = P_HUCRE.match(r[i_p].strip()).group(1).strip()
+            ga = r[i_ga].strip() if i_ga is not None else ""
+            ga = re.sub(r"\s*–\s*", "–", ga)
+            gor = f"{kat}: {ad}" if kat else ad
+            ist = f"HR={hr}" + (f", %95 GA {ga}" if ga not in TIRE else "") + f", {p_yaz(p)}"
+            anl = p_anlamli(p)
+            ozet.append(f"- **{gor}" + (f" (ref: {ref})" if kat else "") + f"**: {ist} → {'anlamlı' if anl else 'anlamlı değil'}")
+            if not anl:
+                degil.append(f"{gor} (HR={hr}, {p_yaz(p)})")
+                return
+            try:
+                bf = float(b.replace("−", "-"))
+            except ValueError:
+                bf = 0.0
+            yon = f"daha {'yüksek' if bf > 0 else 'düşük'} olay hazard'ıyla anlamlı şekilde ilişkiliydi"
+            if bf == 0:  # B tabloda 0.000 görünüyor: yön yazılmaz
+                yon = "olay hazard'ıyla anlamlı bir ilişki gösterdi"
+            if kat:
+                anlamli.append(f"{kat} değişkeninde {ad} düzeyi, referans düzey ({ref}) ile karşılaştırıldığında ve modeldeki "
+                               f"diğer değişkenler sabit tutulduğunda {yon} ({ist}).")
+            else:
+                anlamli.append(f"Modeldeki diğer değişkenler sabit tutulduğunda {ad} değerindeki her bir birimlik artış {yon} ({ist}).")
+
+        kat_var = False
+        for o in satirlari_grupla(g2):
+            r = o["satir"]
+            ad = r[0].strip()
+            mr = REG_REF.match(ad)
+            if o["alt"] or mr:
+                if not mr:
+                    hata(f"{ad}: kategorik değişkende referans düzey '(ref: ...)' belirtilmemiş")
+                kat_var = True
+                for a in o["alt"]:
+                    isle(a[0], a, kat=etiket.get(mr.group(1).strip(), mr.group(1).strip()), ref=mr.group(2).strip())
+            else:
+                isle(etiket.get(ad, ad), r)
+        g = (f"Açıklayıcı değişkenlerin olayla ilişkisi Cox orantılı hazard modeliyle incelendi (n={n}, olay {n_ol})."
+             + (" Kategorik değişkenler referans düzeye göre kukla değişkenlerle kodlandı." if kat_var else "")
+             + f" Model {'anlamlıydı' if p_anlamli(mp_) else 'anlamlı değildi'} (χ²({df})={ki}, {p_yaz(mp_)}).")
+        parca += [g, ""]
+        for c in anlamli:
+            parca += [c, ""]
+        if degil:
+            parca += ["Olayla anlamlı ilişki göstermeyen değişken(ler): " + "; ".join(degil) + ".", ""]
+    parca += ["### Özet", ""] + (ozet or ["- Karşılaştırma yapılmadı (tek grup)."]) + [""]
+    return "\n".join(parca)
+
+
+
 # ---------------------------------------------------------------- korelasyon
 def korelasyon_yorumu(bas, govde, kaynak):
     """| Değişken çifti | n | Katsayı | p | — p hücresindeki harf: 'ᵃ Pearson ...' / 'ᵇ Spearman ...'."""
@@ -709,6 +1051,12 @@ def main():
         metin = lojistik_yorumu(bas, govde, kaynak, etiket)
     elif regresyon_mu(bas, kaynak):
         metin = regresyon_yorumu(bas, govde, kaynak, etiket)
+    elif sagkalim_mu(bas):
+        metin = sagkalim_yorumu(bas, govde, kaynak, etiket)
+    elif roc_mu(bas):
+        metin = roc_yorumu(bas, govde, kaynak)
+    elif eslestirilmis_mi(bas):
+        metin = eslestirilmis_yorumu(bas, govde, etiket, kaynak)
     elif bas and bas[0] == "Değişken çifti":
         metin = korelasyon_yorumu(bas, govde, kaynak)
     elif "p" in bas:

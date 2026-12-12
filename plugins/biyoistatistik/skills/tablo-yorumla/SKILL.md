@@ -1,7 +1,7 @@
 ---
 name: tablo-yorumla
-description: Biyoistatistik akışının son adımı. karsilastirma, tanimlayici, korelasyon, regresyon ya da lojistik becerisinin ürettiği doğrulanmış tablodan (tablo.md / tanimlayici.md) makalenin Bulgular bölümü için Türkçe metin (yorum.md) ve Word dosyası (yorum.docx) üretir. Anlamlılık tablodaki düzeltilmemiş p<0,05 ile değerlendirilir; Holm düzeltmesinin sonucu araştırmacı notundan okunup ayrıca belirtilir; regresyonda önce model (F, R²), sonra katsayılar diğer değişkenler sabitken ilişki olarak yazılır, kategorik düzeyler referansa göre verilir; lojistik regresyonda model (omnibus χ², Nagelkerke R², Hosmer-Lemeshow) ve OR'ler aynı ilişki diliyle yazılır. Anlamsız değişkenler toplu cümlede verilir, ardından madde madde özet gelir. Metindeki her sayı kaynak tabloyla denetlenir; klinik yorum eklenmez.
-argument-hint: "[veri-adi] [karsilastirma/<grup> | tanimlayici/<grup|toplam> | korelasyon/<klasör> | regresyon/<klasör> | lojistik/<klasör>]"
+description: Biyoistatistik akışının son adımı. karsilastirma, tanimlayici, korelasyon, regresyon, lojistik, eslestirilmis, roc ya da sagkalim becerisinin ürettiği doğrulanmış tablodan (tablo.md / tanimlayici.md) makalenin Bulgular bölümü için Türkçe metin (yorum.md) ve Word dosyası (yorum.docx) üretir. Anlamlılık tablodaki düzeltilmemiş p<0,05 ile değerlendirilir; Holm düzeltmesinin sonucu araştırmacı notundan okunup ayrıca belirtilir; regresyonda önce model (F, R²), sonra katsayılar diğer değişkenler sabitken ilişki olarak yazılır, kategorik düzeyler referansa göre verilir; lojistik regresyonda model (omnibus χ², Nagelkerke R², Hosmer-Lemeshow) ve OR'ler aynı ilişki diliyle yazılır; eşleştirilmiş tabloda zamanlar arası değişim, iki zamanda fark (sonraki − önceki), üç ve daha fazla zamanda anlamlı ikili zaman çiftleri yazılır; ROC'ta AUC (%95 GA), Youden kesim noktası ve o noktadaki duyarlılık, özgüllük, PPV, NPV ile AUC karşılaştırmaları yazılır; sağkalımda her grubun olay sayısı, medyan sağkalımı (%95 GA) ve istenen zamanlardaki sağkalım oranı, log-rank sonucu ve Cox modelinde HR'ler (ilişki diliyle) yazılır. Anlamsız değişkenler toplu cümlede verilir, ardından madde madde özet gelir. Metindeki her sayı kaynak tabloyla denetlenir; klinik yorum eklenmez.
+argument-hint: "[veri-adi] [karsilastirma/<grup> | tanimlayici/<grup|toplam> | korelasyon/<klasör> | regresyon/<klasör> | lojistik/<klasör> | eslestirilmis/<klasör> | roc/<klasör> | sagkalim/<klasör>]"
 allowed-tools: Bash("${CLAUDE_PLUGIN_ROOT}/ortak/spss_py.sh" *)
 ---
 
@@ -20,14 +20,17 @@ Argümanlar: $ARGUMENTS (ilk kelime veri adı, ikinci kelime tablo klasörü, ö
 - `tablo.md`, `tanimlayici.md`, `plan.json` ve betikleri değiştirme. Kimlik bilgilerini sohbete yazma.
 
 ## Adımlar
-1. Veri adı `<ad>` verilmemişse `${CLAUDE_PROJECT_DIR}/analiz/` altındaki klasörleri listele ve sor. Tablo klasörü verilmemişse `analiz/<ad>/_calisma/karsilastirma/*/tablo.md` ve `analiz/<ad>/_calisma/tanimlayici/*/tanimlayici.md` ve `analiz/<ad>/_calisma/korelasyon/*/tablo.md` ve `analiz/<ad>/_calisma/regresyon/*/tablo.md` ve `analiz/<ad>/_calisma/lojistik/*/tablo.md` dosyalarını listele ve hangisinin yorumlanacağını sor. Tahminle seçme.
+1. Veri adı `<ad>` verilmemişse `${CLAUDE_PROJECT_DIR}/analiz/` altındaki klasörleri listele ve sor. Tablo klasörü verilmemişse `analiz/<ad>/_calisma/karsilastirma/*/tablo.md` ve `analiz/<ad>/_calisma/tanimlayici/*/tanimlayici.md` ve `analiz/<ad>/_calisma/korelasyon/*/tablo.md` ve `analiz/<ad>/_calisma/regresyon/*/tablo.md` ve `analiz/<ad>/_calisma/lojistik/*/tablo.md` ve `analiz/<ad>/_calisma/eslestirilmis/*/tablo.md` ve `analiz/<ad>/_calisma/roc/*/tablo.md` ve `analiz/<ad>/_calisma/sagkalim/*/tablo.md` dosyalarını listele ve hangisinin yorumlanacağını sor. Tahminle seçme.
 2. Kaynak dosya:
    - Karşılaştırma: `analiz/<ad>/_calisma/karsilastirma/<grup>/tablo.md`. Yoksa önce `/biyoistatistik:karsilastirma <ad> <grup>` çalıştırılmalı; bunu söyle ve dur.
    - Tanımlayıcı: `analiz/<ad>/_calisma/tanimlayici/<grup|toplam>/tanimlayici.md`. Yoksa önce `/biyoistatistik:tanimlayici` çalıştırılmalı; bunu söyle ve dur.
    - Korelasyon: `analiz/<ad>/_calisma/korelasyon/<klasör>/tablo.md`. Yoksa önce `/biyoistatistik:korelasyon` çalıştırılmalı; bunu söyle ve dur.
    - Regresyon: `analiz/<ad>/_calisma/regresyon/<klasör>/tablo.md`. Yoksa önce `/biyoistatistik:regresyon` çalıştırılmalı; bunu söyle ve dur.
    - Lojistik regresyon: `analiz/<ad>/_calisma/lojistik/<klasör>/tablo.md`. Yoksa önce `/biyoistatistik:lojistik` çalıştırılmalı; bunu söyle ve dur.
-3. Metni üret (karşılaştırmada `--grup <grup>` ver, tanımlayıcı, korelasyon, regresyon ve lojistikte verme):
+   - Eşleştirilmiş: `analiz/<ad>/_calisma/eslestirilmis/<klasör>/tablo.md`. Yoksa önce `/biyoistatistik:eslestirilmis` çalıştırılmalı; bunu söyle ve dur.
+   - ROC: `analiz/<ad>/_calisma/roc/<klasör>/tablo.md`. Yoksa önce `/biyoistatistik:roc` çalıştırılmalı; bunu söyle ve dur.
+   - Sağkalım: `analiz/<ad>/_calisma/sagkalim/<klasör>/tablo.md`. Yoksa önce `/biyoistatistik:sagkalim` çalıştırılmalı; bunu söyle ve dur.
+3. Metni üret (karşılaştırmada `--grup <grup>` ver, tanımlayıcı, korelasyon, regresyon, lojistik, eşleştirilmiş, ROC ve sağkalımda verme):
    ```bash
    "${CLAUDE_PLUGIN_ROOT}/ortak/spss_py.sh" "${CLAUDE_PLUGIN_ROOT}/ortak/tablo_yorumla.py" "<kaynak dosya>" --plan "${CLAUDE_PROJECT_DIR}/analiz/<ad>/_calisma/kontrol/plan.json" [--grup <grup>]
    ```

@@ -12,10 +12,14 @@ Kullanim:
          [--ondalik virgul|nokta] [--ad tablo] [--baslik "Baslik 1" --baslik "Baslik 2"]
   python tablo_hazirla.py yorum.md --metin --cikti KLASOR [--ad yorum] [--tablo tablo.md --plan plan.json]
          (metin -> yalnizca docx; --tablo: kaynaktaki ilk tablo dipnotlariyla yorumun altina eklenir)
+  Sekiller (yalnizca Word): --sekiller  tablonun klasorundeki tum sekil_*.png (sekil numarasi sirasiyla)
+                            --sekil YOL.png  (tekrarlanabilir; or. kutu/<klasor>/sekil_kutu_crp.png)
+         Her sekil tablolarin altina basligi ve aciklamasiyla (sekil.py'nin yazdigi <ad>.md) eklenir.
+         Kaynak kaydindan (ayni klasordeki tablo.md ya da *.json) eski sekil eklenmez (cikis 2).
 
 Cikis kodlari: 0 basarili, 1 dogrulama uyusmazligi (dosyalar silinir), 2 girdi hatasi.
 """
-import argparse, html, json, os, re, sys, zipfile
+import argparse, html, io, json, os, re, sys, zipfile
 import xml.etree.ElementTree as ET
 from xml.sax.saxutils import escape
 
@@ -195,12 +199,48 @@ def w_par(metin, kalin=False, girinti=False, orta=False, boyut=None, sonra=None)
     return '<w:p>%s%s</w:p>' % ('<w:pPr>%s</w:pPr>' % ppr if ppr else '', run)
 
 
+GORSEL = ('<w:p><w:pPr><w:jc w:val="center"/><w:spacing w:before="120" w:after="120"/></w:pPr><w:r><w:drawing>'
+          '<wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="%d" cy="%d"/><wp:docPr id="%d" name="Sekil %d"/>'
+          '<a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">'
+          '<a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">'
+          '<pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture">'
+          '<pic:nvPicPr><pic:cNvPr id="%d" name="sekil%d.png"/><pic:cNvPicPr/></pic:nvPicPr>'
+          '<pic:blipFill><a:blip r:embed="%s"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>'
+          '<pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="%d" cy="%d"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr>'
+          '</pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>')
+
+
+def png_bilgi(yol):
+    """(genislik_px, yukseklik_px, dpi); dpi PNG pHYs alanindan, yoksa 600"""
+    import struct
+    b = open(yol, 'rb').read()
+    if b[:8] != b'\x89PNG\r\n\x1a\n':
+        hata('PNG degil: ' + yol, 2)
+    w, h = struct.unpack('>II', b[16:24])
+    i = b.find(b'pHYs')
+    dpi = round(struct.unpack('>I', b[i + 4:i + 8])[0] * 0.0254) if i > 0 else 600
+    return w, h, dpi or 600
+
+
 def docx_yaz(yol, bloklar, yatay):
     gen, yuk = (16838, 11906) if yatay else (11906, 16838)
     kenar = 1134 if yatay else 1417
     kul = gen - 2 * kenar
     govde = []
+    medya = []  # (rId, png yolu)
     for tip, veri in bloklar:
+        if tip == 'img':
+            w, h, dpi = png_bilgi(veri)
+            cx = int(w / float(dpi) * 914400)
+            en_cok = int(kul / 1440.0 * 914400)
+            if cx > en_cok:
+                cx = en_cok
+            cy = int(cx * h / float(w))
+            k = len(medya) + 1
+            rid = 'rId%d' % (k + 1)
+            medya.append((rid, veri))
+            govde.append(GORSEL % (cx, cy, k, k, k, k, rid, cx, cy))
+            continue
         if tip == 'p':
             metin, stil = veri
             if stil == 'baslik':
@@ -250,8 +290,10 @@ def docx_yaz(yol, bloklar, yatay):
         govde.append(''.join(t))
     sect = ('<w:sectPr><w:pgSz w:w="%d" w:h="%d"%s/><w:pgMar w:top="%d" w:right="%d" w:bottom="%d" w:left="%d" w:header="708" w:footer="708" w:gutter="0"/></w:sectPr>'
             % (gen, yuk, ' w:orient="landscape"' if yatay else '', kenar, kenar, kenar, kenar))
+    ns_ek = (' xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"'
+             ' xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"') if medya else ''
     doc = ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
-           '<w:document xmlns:w="%s"><w:body>%s%s</w:body></w:document>' % (W, ''.join(govde), sect))
+           '<w:document xmlns:w="%s"%s><w:body>%s%s</w:body></w:document>' % (W, ns_ek, ''.join(govde), sect))
     stiller = ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
                '<w:styles xmlns:w="%s"><w:docDefaults><w:rPrDefault><w:rPr>'
                '<w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman" w:cs="Times New Roman"/>'
@@ -262,6 +304,7 @@ def docx_yaz(yol, bloklar, yatay):
           '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
           '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
           '<Default Extension="xml" ContentType="application/xml"/>'
+          + ('<Default Extension="png" ContentType="image/png"/>' if medya else '') +
           '<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>'
           '<Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/>'
           '</Types>')
@@ -272,6 +315,8 @@ def docx_yaz(yol, bloklar, yatay):
     drels = ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
              '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
              '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>'
+             + ''.join('<Relationship Id="%s" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/sekil%d.png"/>'
+                       % (rid, i) for i, (rid, _) in enumerate(medya, 1)) +
              '</Relationships>')
     with zipfile.ZipFile(yol, 'w', zipfile.ZIP_DEFLATED) as z:
         z.writestr('[Content_Types].xml', ct)
@@ -279,6 +324,8 @@ def docx_yaz(yol, bloklar, yatay):
         z.writestr('word/_rels/document.xml.rels', drels)
         z.writestr('word/document.xml', doc)
         z.writestr('word/styles.xml', stiller)
+        for i, (_, png) in enumerate(medya, 1):
+            z.write(png, 'word/media/sekil%d.png' % i)
 
 
 def docx_geri_oku(yol):
@@ -502,6 +549,40 @@ def metin_main(a):
 
 
 # ---------------------------------------------------------------- ana akis
+def sekil_listesi(a):
+    """[(png, 'Sekil N. baslik', [aciklama...])]; sekil.py'nin yazdigi <ad>.md'den. Bayat sekil -> hata 2."""
+    import glob
+    yollar = []
+    if a.sekiller:
+        yollar += sorted(glob.glob(os.path.join(os.path.dirname(os.path.abspath(a.girdiler[0])), 'sekil_*.png')))
+        if not yollar:
+            hata('--sekiller: tablonun klasorunde sekil yok (once /biyoistatistik:grafik)', 2)
+    for p in a.sekil:
+        if not os.path.isfile(p):
+            hata('sekil yok: ' + p, 2)
+        if os.path.abspath(p) not in [os.path.abspath(x) for x in yollar]:
+            yollar.append(p)
+    out = []
+    for p in yollar:
+        if not p.lower().endswith('.png'):
+            hata('sekil PNG olmali: ' + p, 2)
+        md = p[:-4] + '.md'
+        if not os.path.isfile(md):
+            hata('sekil aciklamasi yok: %s (sekil sekil.py ile cizilmeli)' % md, 2)
+        d = os.path.dirname(os.path.abspath(p))
+        kay = [os.path.join(d, 'tablo.md')] if os.path.isfile(os.path.join(d, 'tablo.md')) else sorted(glob.glob(os.path.join(d, '*.json')))
+        eski = [k for k in kay if os.path.getmtime(p) + 1 < os.path.getmtime(k)]
+        if eski:
+            hata('%s kaynak kayittan (%s) eski; sekil yeniden cizilmeli' % (os.path.basename(p), os.path.basename(eski[0])), 2)
+        L = [x.strip() for x in io.open(md, encoding='utf-8').read().split('\n\n') if x.strip()]
+        m = re.match(r'^\*\*(.+?)\*\* (.+)$', L[0]) if L else None
+        if not m:
+            hata('sekil aciklamasi beklenen bicimde degil: ' + md, 2)
+        out.append((p, m.group(1) + ' ' + m.group(2), L[1:]))
+    no = lambda x: int(re.search(r'(\d+)\.', x[1]).group(1)) if re.search(r'(\d+)\.', x[1]) else 0
+    return sorted(out, key=no) if a.sekiller and not a.sekil else out
+
+
 def main():
     ap = argparse.ArgumentParser(description='Markdown tablolari Turkce docx/xlsx yapar.')
     ap.add_argument('girdiler', nargs='+')
@@ -513,7 +594,11 @@ def main():
     ap.add_argument('--dil', choices=['tr', 'en'], default='tr')
     ap.add_argument('--metin', action='store_true', help='tablosuz metin (yorum.md): yalnizca docx')
     ap.add_argument('--tablo', help='--metin ile: yorumun altina eklenecek kaynak tablo (tablo.md / tanimlayici.md)')
+    ap.add_argument('--sekiller', action='store_true', help='tablonun klasorundeki tum sekil_*.png Word dosyasina eklenir')
+    ap.add_argument('--sekil', action='append', default=[], help='Word dosyasina eklenecek sekil (PNG); tekrarlanabilir')
     a = ap.parse_args()
+    if (a.sekiller or a.sekil) and a.metin:
+        hata('--sekiller/--sekil tablo belgesi icindir (--metin ile kullanilmaz)', 2)
     if a.tablo and not a.metin:
         hata('--tablo yalnizca --metin ile kullanilir', 2)
     if a.dil == 'en':
@@ -575,6 +660,7 @@ def main():
     if uyusmaz:
         hata('bicim donusumu sayi/metin degistirdi:\n  ' + '\n  '.join(uyusmaz[:20]), 1)
 
+    sekiller = sekil_listesi(a)
     os.makedirs(a.cikti, exist_ok=True)
     docx_yol = os.path.join(a.cikti, a.ad + '.docx')
     xlsx_yol = os.path.join(a.cikti, a.ad + '.xlsx')
@@ -587,6 +673,12 @@ def main():
         bloklar.append(('t', (t['ust'], t['satirlar'])))
         for n in t['notlar']:
             bloklar.append(('p', (n, 'not')))
+    for png, bas, ac in sekiller:
+        bloklar.append(('p', ('', 'bos')))
+        bloklar.append(('p', (bas, 'baslik')))
+        bloklar.append(('img', png))
+        for x in ac:
+            bloklar.append(('p', (x, 'not')))
     yatay = any(len(t['ust']) > 6 for t in son)
     docx_yaz(docx_yol, bloklar, yatay)
 
@@ -595,8 +687,12 @@ def main():
 
     # geri okuma dogrulamasi
     hatalar = []
-    beklenen = [(tip, v[0]) if tip == 'p' else (tip, [v[0]] + [[m for m, _ in r] for r in v[1]]) for tip, v in bloklar]
+    beklenen = [(tip, v[0]) if tip == 'p' else ('p', '') if tip == 'img' else (tip, [v[0]] + [[m for m, _ in r] for r in v[1]]) for tip, v in bloklar]
     okunan = docx_geri_oku(docx_yol)
+    with zipfile.ZipFile(docx_yol) as z:
+        for i, (png, _, _) in enumerate(sekiller, 1):
+            if z.read('word/media/sekil%d.png' % i) != open(png, 'rb').read():
+                hatalar.append('docx gorsel %d kaynak PNG ile ayni degil' % i)
     if okunan != beklenen:
         for k, (b, o) in enumerate(zip(beklenen, okunan)):
             if b != o:
@@ -631,6 +727,8 @@ def main():
     print('Ondalik: %s, sayfa: %s' % (a.ondalik, 'yatay' if yatay else 'dikey'))
     if eksik:
         print('UYARI: plan icinde etiketi olmayan ilk sutun adlari (oldugu gibi birakildi): ' + ', '.join(sorted(eksik)))
+    if sekiller:
+        print('Sekil: %d sekil Word dosyasina eklendi (Excel\'e eklenmez): %s' % (len(sekiller), ', '.join(os.path.basename(p) for p, _, _ in sekiller)))
     print('Dogrulama: docx ve xlsx geri okundu, tum metin ve sayilar birebir uyumlu.')
     print('DOCX: ' + docx_yol)
     print('XLSX: ' + xlsx_yol)

@@ -184,8 +184,8 @@ for R in CIFT:
     else:
         L.append('| %s | %d | %.3f | %s%s |' % (R['etiket'], R['n'], R['r'], fp(R['p']), ISA[R['test']]))
 ALT = []
-if any(R['test'] == 'P' for R in CIFT): ALT.append('ᵃ Pearson korelasyon katsayısı (r).')
-if any(R['test'] == 'S' for R in CIFT): ALT.append('ᵇ Spearman sıra korelasyon katsayısı (ρ).')
+if any(R['test'] == 'P' for R in CIFT): ALT.append('ᵃ Pearson korelasyon analizi (katsayı: r).')
+if any(R['test'] == 'S' for R in CIFT): ALT.append('ᵇ Spearman sıra korelasyon analizi (katsayı: ρ).')
 ALT.append('Korelasyonlar her değişken çiftinde iki değişkenin de dolu olduğu olgularla hesaplanmıştır (n). '
            'p değerleri iki yönlüdür ve çoklu karşılaştırma için düzeltilmemiştir.')
 if any(R['test'] is None or R['r'] is None for R in CIFT):
@@ -246,6 +246,9 @@ sonuc = {'esik_n': ESIK_N, 'alfa': ALFA, 'normallik': SW,
          'ciftler': [{k: R.get(k) for k in ('a', 'b', 'etiket', 'n', 'test', 'r', 'p', 'p_holm', 'neden')} for R in CIFT],
          'arastirmaci_notu': NOT + GN, 'tablo_alti': ALT,
          'kip': 'dogrula' if DOGRULA else 'spss', 'python_yedek': YEDEK,
+         # sacilim grafigi icin: analiz edilen degerler (degisken basina, olgu sirasiyla; eksik None).
+         # Sekil cift bazinda suzer ve n'yi tablodaki n ile denetler. Bu dosya sonuc/ klasorune kopyalanmaz.
+         'veri_surum': 1, 'etiketler': {v: et(v) for v in DEG}, 'veri': {v: kol[v] for v in DEG},
          'dogrulama': [{'ne': n_, 'python': p_, 'spss': s_, 'durum': d_} for n_, p_, s_, d_ in UYUM]}
 json.dump(sonuc, io.open(os.path.join(out, 'korelasyon.json'), 'w', encoding='utf-8'), ensure_ascii=False, indent=1, default=str)
 print(metin)

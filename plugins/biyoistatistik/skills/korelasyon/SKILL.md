@@ -48,6 +48,7 @@ Argümanlar: $ARGUMENTS (ilk kelime veri adı, ikinci kelime varsa virgülle ayr
    - Çıkış `2`: Girdi hatası. `HATA:` mesajını olduğu gibi göster.
 6. Dosyaları hatırlat: `tablo.md` (yayın tablosu), `korelasyon.json` (her çiftin testi, r, p, Holm p ve doğrulama kaydı), `normallik.xml` / `pearson.xml` / `spearman.xml` (SPSS ham çıktısı), `spss_cikti.spv` (SPSS Viewer), adım 5 başarılıysa `tablo.docx` ve `tablo.xlsx`.
 7. Sonraki adım: Bulgular metni için `/biyoistatistik:tablo-yorumla <ad> korelasyon/<klasör>`. Kullanıcı isterse çalıştır; kendiliğinden başlatma.
+8. Şekil seçeneğini bir cümleyle hatırlat: saçılım grafiği (`/biyoistatistik:grafik <ad> sacilim korelasyon/<klasör>`). Hangi çiftin çizileceğini araştırmacı seçer; "anlamlı çıkanları çizelim" gibi bir öneri yapma.
 
 ## Son adım: sonuç klasörü
 ```bash
