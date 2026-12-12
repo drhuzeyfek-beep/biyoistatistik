@@ -55,6 +55,8 @@ if os.path.isfile(plan):
 # 2. temizlenmis veri
 T = os.path.join(C, 'temiz')
 ekle(os.path.join(T, 'temiz.sav'), '02_temiz_veri.sav', 'Temizlenmis SPSS veri dosyasi (her degiskenin orijinali <ad>_orj olarak icinde)')
+ekle(os.path.join(T, 'temiz.csv'), '02_temiz_veri.csv', 'Temizlenmis veri (jamovi motoru; UTF-8 CSV, her degiskenin orijinali <ad>_orj sutununda)')
+ekle(os.path.join(T, 'temiz_meta.json'), '02_temiz_veri_etiketler.json', 'Temiz verinin degisken turleri ve kategori etiketleri (jamovi motoru)')
 ekle(os.path.join(T, 'degisiklikler.txt'), '02_temizleme_degisiklikler.txt', 'Uygulanan kararlar ve silinen satirlar')
 ekle(os.path.join(T, 'temizle.sps'), '02_temizleme_sozdizimi.sps', 'Temizlemenin SPSS sozdizimi')
 

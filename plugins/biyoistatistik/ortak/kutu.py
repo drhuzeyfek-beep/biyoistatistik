@@ -11,7 +11,8 @@
 import sys, os, io, json, locale, argparse, subprocess
 import xml.etree.ElementTree as ET
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from normallik import pct
+import motor
+from normallik import pct, pct7
 
 ap = argparse.ArgumentParser()
 ap.add_argument('sav'); ap.add_argument('plan'); ap.add_argument('cikti')
@@ -22,6 +23,8 @@ ap.add_argument('--dil', choices=['tr', 'en'], default='tr'); ap.add_argument('-
 A = ap.parse_args()
 DOGRULA = A.dogrula
 sav, out = os.path.abspath(A.sav), os.path.abspath(A.cikti)
+JAMOVI = motor.jamovi_mi(sav)
+if JAMOVI: DOGRULA = True  # jamovi kipinde her deger her zaman Python'la karsilastirilir
 plan = json.load(io.open(A.plan, encoding='utf-8'))
 PD = {d['spss_ad']: d for d in plan['degiskenler']}
 
@@ -36,39 +39,50 @@ if len(set(DEG)) != len(DEG): dur('ayni degisken birden fazla verilmis')
 GR = A.grup.strip() if A.grup else None
 if GR and GR in DEG: dur('grup degiskeni ayni zamanda cizilecek degisken olamaz')
 
-locale.setlocale(locale.LC_ALL, 'English_United States.1252')
-import spss
-try:
-    spss.Submit("SET LOCALE='English_United States.1252'.")
-except Exception as e:
-    print('locale bootstrap:', e)
+if not JAMOVI:
+    locale.setlocale(locale.LC_ALL, 'English_United States.1252')
+    import spss
+    try:
+        spss.Submit("SET LOCALE='English_United States.1252'.")
+    except Exception as e:
+        print('locale bootstrap:', e)
 
 
 def q(s):
     return "'" + str(s).replace("'", "''") + "'"
 
 
-spss.Submit('SET OLANG=ENGLISH DECIMAL=DOT TVARS=NAMES TNUMBERS=LABELS.\nGET FILE=%s.' % q(sav.replace(os.sep, '/')))
-if os.environ.get('BIYO_AYRINTI') != '1':
-    spss.SetOutput('OFF')
-ADLAR = [spss.GetVariableName(i) for i in range(spss.GetVariableCount())]
-etiket = {}
-try:
-    import spssaux
-    vd = spssaux.VariableDict()
-    for v in ADLAR:
-        try:
-            etiket[v] = {float(k_): s for k_, s in vd[v].ValueLabels.items()}
-        except Exception:
-            etiket[v] = {}
-except Exception as e:
-    print('deger etiketleri okunamadi:', e)
+if JAMOVI:
+    try:
+        KOLV, META = motor.veri_oku(sav)
+    except motor.MotorHatasi as e:
+        dur(str(e))
+    ADLAR = list(KOLV)
+    TIPM = {x['ad']: x.get('tip') for x in META.get('degiskenler', [])}
+    _et = motor.etiketler(META)
+    etiket = {v: _et.get(v, {}) for v in ADLAR}
+else:
+    spss.Submit('SET OLANG=ENGLISH DECIMAL=DOT TVARS=NAMES TNUMBERS=LABELS.\nGET FILE=%s.' % q(sav.replace(os.sep, '/')))
+    if os.environ.get('BIYO_AYRINTI') != '1':
+        spss.SetOutput('OFF')
+    ADLAR = [spss.GetVariableName(i) for i in range(spss.GetVariableCount())]
+    etiket = {}
+    try:
+        import spssaux
+        vd = spssaux.VariableDict()
+        for v in ADLAR:
+            try:
+                etiket[v] = {float(k_): s for k_, s in vd[v].ValueLabels.items()}
+            except Exception:
+                etiket[v] = {}
+    except Exception as e:
+        print('deger etiketleri okunamadi:', e)
 
 
 def plan_tip(v):
     if v not in PD: dur('%s plan.json icinde yok' % v)
-    if v not in ADLAR: dur('%s veri dosyasinda (temiz.sav) yok' % v)
-    if spss.GetVariableType(ADLAR.index(v)) != 0:
+    if v not in ADLAR: dur('%s veri dosyasinda (%s) yok' % (v, os.path.basename(sav)))
+    if (TIPM.get(v) not in ('sayisal', 'kategorik')) if JAMOVI else spss.GetVariableType(ADLAR.index(v)) != 0:
         dur('%s metin (string) olarak kayitli; betik sayi kodlu degisken bekler. /biyoistatistik:veri-temizle yeniden calistirilmali.' % v)
     return PD[v]['tip']
 
@@ -77,7 +91,10 @@ for v in DEG:
     if plan_tip(v) != 'sayisal': dur('%s plan.json icinde sayisal olmali (tip: %s)' % (v, PD[v]['tip']))
 if GR and plan_tip(GR) != 'kategorik': dur('grup degiskeni %s plan.json icinde kategorik olmali' % GR)
 tum = DEG + ([GR] if GR else [])
-cur = spss.Cursor([ADLAR.index(v) for v in tum], accessType='r'); rows = cur.fetchall(); cur.close()
+if JAMOVI:
+    rows = list(zip(*[KOLV[v] for v in tum]))
+else:
+    cur = spss.Cursor([ADLAR.index(v) for v in tum], accessType='r'); rows = cur.fetchall(); cur.close()
 if GR:
     gi = len(DEG)
     kodlar = sorted(set(r[gi] for r in rows if r[gi] is not None))
@@ -89,8 +106,16 @@ glab = etiket.get(GR, {}) if GR else {}
 def gad(c): return str(glab.get(float(c), '%g' % c)).strip() if c is not None else ''
 
 os.makedirs(out, exist_ok=True)
-import spv
-spv.baslat(out)
+if JAMOVI:
+    try:
+        J, _ = motor.r_calistir('kutu', {'veri': sav, 'meta': os.path.join(os.path.dirname(sav), motor.META), 'degiskenler': DEG,
+                                         'grup': GR, 'kodlar': kodlar if GR else []}, os.path.join(out, '_motor'), 'kutu')
+    except motor.MotorHatasi as e:
+        dur(str(e))
+    print('motor: jamovi %s (jmv %s, R %s)' % (motor.surum().get('jamovi'), J['motor']['jmv'], J['motor']['R']))
+else:
+    import spv
+    spv.baslat(out)
 NS = '{http://www.ibm.com/software/analytics/spss/xml/oms}'
 
 
@@ -135,7 +160,7 @@ def kontrol(ne, py, sp, tol=None):
     if py is None:
         UYUM.append((ne, py, sp, 'OK' if sp is None else 'UYUMSUZ')); return sp
     if sp is None:
-        UYUM.append((ne, py, None, 'SPSS_YOK')); return py
+        UYUM.append((ne, py, None, 'JAMOVI_YOK' if JAMOVI else 'SPSS_YOK')); return py
     t = tol if tol is not None else max(5e-4, 1e-6 * abs(sp))
     UYUM.append((ne, py, sp, 'OK' if abs(py - sp) <= t else 'UYUMSUZ'))
     return sp
@@ -147,7 +172,10 @@ NOT = []
 for j, v in enumerate(DEG):
     bas = PD[v].get('baslik') or v
     by = (' BY %s' % GR) if GR else ''
-    H = calistir('k_' + v, ['EXAMINE VARIABLES=%s%s /PLOT NONE /STATISTICS DESCRIPTIVES /PERCENTILES(25,50,75) HAVERAGE /MISSING PAIRWISE /NOTOTAL.' % (v, by)])
+    if JAMOVI:
+        JV = (J.get('degiskenler') or {}).get(v) or {}
+    else:
+      H = calistir('k_' + v, ['EXAMINE VARIABLES=%s%s /PLOT NONE /STATISTICS DESCRIPTIVES /PERCENTILES(25,50,75) HAVERAGE /MISSING PAIRWISE /NOTOTAL.' % (v, by)])
     V = {'ad': v, 'baslik': bas, 'gruplar': []}
     eksik = 0
     for c in kodlar:
@@ -158,17 +186,32 @@ for j, v in enumerate(DEG):
         if not x:
             NOT.append('%s: %s grubunda gözlem yok; bu grup çizilmedi.' % (bas, g)); continue
         Gr = {'kod': c, 'etiket': g, 'n': len(x)}
-        Gr['med'] = kontrol('%s.medyan_%s' % (v, g), pct(x, .5), bul(H, 'Percentiles', WA, *(yol + ['50'])))
-        q1, q3 = pct(x, .25), pct(x, .75)
-        var = bul(H, 'Percentiles', WA, *(yol + ['50'])) is not None
-        sq1, sq3 = bul(H, 'Percentiles', WA, *(yol + ['25'])), bul(H, 'Percentiles', WA, *(yol + ['75']))
-        Gr['q1'] = kontrol('%s.q1_%s' % (v, g), q1, sq1) if (q1 is not None or sq1 is not None) else None
-        Gr['q3'] = kontrol('%s.q3_%s' % (v, g), q3, sq3) if (q3 is not None or sq3 is not None) else None
-        Gr['min'] = kontrol('%s.min_%s' % (v, g), x[0], bul(H, 'Descriptives', *(yol + ['Minimum', 'Statistic'])))
-        Gr['max'] = kontrol('%s.max_%s' % (v, g), x[-1], bul(H, 'Descriptives', *(yol + ['Maximum', 'Statistic'])))
-        kontrol('%s.n_%s' % (v, g), float(len(x)), bul(H, 'Case Processing Summary', *(yol + ['Valid', 'N'])), 0)
+        if JAMOVI:
+            D_ = JV.get('tum' if c is None else '%g' % c) or {}
+            if 'hata' in D_: NOT.append('%s: %s grubunda jamovi uyarısı: %s' % (bas, g, D_['hata']))
+            js = lambda k: (lambda y: None if not isinstance(y, (int, float)) or isinstance(y, bool) or y != y else float(y))(D_.get('%s[%s]' % (v, k)))
+            Gr['med'] = kontrol('%s.medyan_%s' % (v, g), pct7(x, .5), js('median'))
+            if len(x) >= 3:  # n<3: ceyreklik verilmez, grup cizilmez (tablolarla ayni kural)
+                Gr['q1'] = kontrol('%s.q1_%s' % (v, g), pct7(x, .25), js('perc1'))
+                Gr['q3'] = kontrol('%s.q3_%s' % (v, g), pct7(x, .75), js('perc2'))
+            else:
+                Gr['q1'] = Gr['q3'] = None
+            Gr['min'] = kontrol('%s.min_%s' % (v, g), x[0], js('min'))
+            Gr['max'] = kontrol('%s.max_%s' % (v, g), x[-1], js('max'))
+            kontrol('%s.n_%s' % (v, g), float(len(x)), js('n'), 0)
+        if not JAMOVI:
+          Gr['med'] = kontrol('%s.medyan_%s' % (v, g), pct(x, .5), bul(H, 'Percentiles', WA, *(yol + ['50'])))
+          q1, q3 = pct(x, .25), pct(x, .75)
+          var = bul(H, 'Percentiles', WA, *(yol + ['50'])) is not None
+          sq1, sq3 = bul(H, 'Percentiles', WA, *(yol + ['25'])), bul(H, 'Percentiles', WA, *(yol + ['75']))
+          Gr['q1'] = kontrol('%s.q1_%s' % (v, g), q1, sq1) if (q1 is not None or sq1 is not None) else None
+          Gr['q3'] = kontrol('%s.q3_%s' % (v, g), q3, sq3) if (q3 is not None or sq3 is not None) else None
+          Gr['min'] = kontrol('%s.min_%s' % (v, g), x[0], bul(H, 'Descriptives', *(yol + ['Minimum', 'Statistic'])))
+          Gr['max'] = kontrol('%s.max_%s' % (v, g), x[-1], bul(H, 'Descriptives', *(yol + ['Maximum', 'Statistic'])))
+          kontrol('%s.n_%s' % (v, g), float(len(x)), bul(H, 'Case Processing Summary', *(yol + ['Valid', 'N'])), 0)
         if Gr['q1'] is None or Gr['q3'] is None:
-            NOT.append('%s: %s grubunda n=%d; çeyreklikler HAVERAGE tanımıyla hesaplanamadı, bu grup çizilmedi.' % (bas, g, len(x)))
+            NOT.append(('%s: %s grubunda n=%d; n<3 olan grupta çeyreklik verilmediği için bu grup çizilmedi.' if JAMOVI else
+                        '%s: %s grubunda n=%d; çeyreklikler HAVERAGE tanımıyla hesaplanamadı, bu grup çizilmedi.') % (bas, g, len(x)))
             V['gruplar'].append(Gr); continue
         caa = Gr['q3'] - Gr['q1']
         alt_s, ust_s = Gr['q1'] - 1.5 * caa, Gr['q3'] + 1.5 * caa
@@ -186,10 +229,11 @@ for j, v in enumerate(DEG):
     sonuc['degiskenler'].append(V)
 
 kotu = sum(1 for u in UYUM if u[3] != 'OK')
-sonuc['kip'] = 'dogrula' if DOGRULA else 'spss'
+sonuc['kip'] = 'jamovi' if JAMOVI else ('dogrula' if DOGRULA else 'spss')
+if JAMOVI: sonuc['motor'] = dict(J['motor'], jamovi=motor.surum().get('jamovi'))
 sonuc['python_yedek'] = YEDEK
 sonuc['arastirmaci_notu'] = NOT
-sonuc['dogrulama'] = [{'ne': n_, 'python': p_, 'spss': s_, 'durum': d_} for n_, p_, s_, d_ in UYUM]
+sonuc['dogrulama'] = [{'ne': n_, 'python': p_, ('jamovi' if JAMOVI else 'spss'): s_, 'durum': d_} for n_, p_, s_, d_ in UYUM]
 json.dump(sonuc, io.open(os.path.join(out, 'kutu.json'), 'w', encoding='utf-8'), ensure_ascii=False, indent=1)
 for x_ in NOT: print('NOT: ' + x_)
 for V in sonuc['degiskenler']:
@@ -198,15 +242,18 @@ for V in sonuc['degiskenler']:
             print('%s | %s | n=%d medyan=%g C1=%g C3=%g biyik=%g..%g uc=%d' % (V['baslik'], g['etiket'] or 'tum', g['n'], g['med'], g['q1'], g['q3'], g['alt_biyik'], g['ust_biyik'], len(g['uc'])))
 if DOGRULA:
     for n_, p_, s_, d_ in UYUM:
-        if d_ != 'OK': print('%-10s %-28s py=%s spss=%s' % (d_, n_, p_, s_))
+        if d_ != 'OK': print('%-10s %-28s py=%s ' % (d_, n_, p_) + ('jamovi' if JAMOVI else 'spss') + '=%s' % (s_,))
     print('dogrulama: %d/%d OK' % (len(UYUM) - kotu, len(UYUM)))
 else:
     print('dogrulama: kapali (SPSS degerleri kullanildi; bagimsiz Python kontrolu icin --dogrula)')
+if JAMOVI and any(u[3] == 'JAMOVI_YOK' for u in UYUM):
+    print('DURDURULDU: jamovi ciktisinda beklenen deger(ler) yok (dogrulama uyumsuzlugu degil, motor sorunu): '
+          + ', '.join(u[0] for u in UYUM if u[3] == 'JAMOVI_YOK')); sys.exit(2)
 if kotu:
     print('DURDURULDU: uyumsuzluk var, sekil cizilmedi'); sys.exit(1)
 if A.cizme:
     sys.exit(0)
-spv.bitir()
+if not JAMOVI: spv.bitir()
 arg = [sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'sekil.py'), 'kutu', out, '--dil', A.dil, '--ondalik', A.ondalik]
 if A.gri: arg.append('--gri')
 if A.noktalar: arg.append('--noktalar')

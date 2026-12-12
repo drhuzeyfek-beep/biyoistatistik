@@ -197,3 +197,80 @@ def cochran(B):
         dfr = (Cj[a] - Cj[b]) / float(n)
         R['ikili'][(a, b)] = {'fark': dfr, 'p_bonf': min(1.0, norm_p2(dfr / se) * m) if pay > 0 else 1.0}
     return R
+
+
+# ---------------- jamovi (R) kurallari: jamovi kipinde kullanilir ----------------
+def _sira(v):
+    s = sorted(range(len(v)), key=lambda i: v[i]); r = [0.0] * len(v); T = []
+    i = 0
+    while i < len(s):
+        j = i
+        while j + 1 < len(s) and v[s[j + 1]] == v[s[i]]: j += 1
+        for k in range(i, j + 1): r[s[k]] = (i + j) / 2 + 1
+        if j > i: T.append(j - i + 1)
+        i = j + 1
+    return r, T
+
+
+def psignrank_alt(x, n):
+    """P(V <= x), V: n gozlemli isaretli sira istatistigi (R psignrank)."""
+    x = int(math.floor(x + 1e-7))
+    if x < 0: return 0.0
+    m = n * (n + 1) // 2
+    if x >= m: return 1.0
+    c = [0] * (m + 1); c[0] = 1
+    for k in range(1, n + 1):
+        for s in range(m, k - 1, -1): c[s] += c[s - k]
+    return sum(c[:x + 1]) / 2.0 ** n
+
+
+def wilcoxon_r(x1, x2):
+    """jamovi ttestPS Wilcoxon: d = x1 - x2; sifir farklar cikarilir; n<50, sifir yok ve bag yoksa kesin (psignrank),
+    degilse bag duzeltmeli normal yaklasim + sureklilik duzeltmesi (R wilcox.test). V = pozitif farklarin sira toplami."""
+    d = [a - b for a, b in zip(x1, x2)]
+    dd = [v for v in d if v != 0]
+    n = len(dd)
+    R = {'n_sifir': len(d) - n, 'n': n}
+    if n == 0:
+        R.update(V=None, p=None, kesin=False); return R  # tum farklar sifir: jamovi de V ve p vermez
+    r, T = _sira([abs(v) for v in dd])
+    V = sum(ri for ri, v in zip(r, dd) if v > 0)
+    kesin = n < 50 and n == len(d) and not T
+    if kesin:
+        if V > n * (n + 1) / 4: p = 1 - psignrank_alt(V - 1, n)
+        else: p = psignrank_alt(V, n)
+        p = min(1.0, 2 * p)
+    else:
+        z = V - n * (n + 1) / 4
+        sig = math.sqrt(n * (n + 1) * (2 * n + 1) / 24 - sum(t ** 3 - t for t in T) / 48)
+        if sig == 0:
+            p = None
+        else:
+            z = (z - (0.5 if z > 0 else (-0.5 if z < 0 else 0.0))) / sig
+            p = 2 * min(norm_cdf(z), 1 - norm_cdf(z))
+    R.update(V=V, p=p, kesin=kesin); return R
+
+
+def durbin_conover(X):
+    """jamovi anovaRMNP ikili karsilastirma (Durbin-Conover, jmv calcDurbin): duzeltmesiz p. X: satir=hasta, sutun=zaman."""
+    b = len(X); k = len(X[0])
+    Rij = [_sira(x)[0] for x in X]
+    Rj = [sum(r[j] for r in Rij) for j in range(k)]
+    A1 = sum(v * v for r in Rij for v in r)
+    C1 = b * k * (k + 1) ** 2 / 4
+    DF = (b - 1) * (k - 1)
+    out = {}
+    if A1 - C1 <= 0 or DF <= 0:
+        for a in range(k):
+            for c in range(a + 1, k): out[(a, c)] = {'t': None, 'p': None}
+        return out
+    T1 = (k - 1) / (A1 - C1) * (sum(v * v for v in Rj) - b * C1)
+    ic = (2 * (A1 - C1) * b / DF) * (1 - T1 / (b * (k - 1)))
+    DN = math.sqrt(ic) if ic > 0 else 0.0
+    for a in range(k):
+        for c in range(a + 1, k):
+            if DN == 0:
+                out[(a, c)] = {'t': None, 'p': None}; continue
+            t = abs(Rj[a] - Rj[c]) / DN
+            out[(a, c)] = {'t': t, 'p': 2 * (1 - t_cdf(t, DF))}
+    return out

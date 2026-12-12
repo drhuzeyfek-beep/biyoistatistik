@@ -22,23 +22,24 @@ Argümanlar: $ARGUMENTS (ilk kelime veri adı, ikinci kelime grup değişkeni)
 
 ## Adımlar
 1. Veri adı `<ad>` verilmemişse `${CLAUDE_PROJECT_DIR}/analiz/` altındaki klasörleri listele ve sor. Gerekli dosyalar:
-   - `analiz/<ad>/_calisma/temiz/temiz.sav`: yoksa önce `/biyoistatistik:veri-temizle` çalıştırılmalı. Bunu söyle ve dur.
+   - `analiz/<ad>/_calisma/temiz/temiz.sav` (SPSS) ya da `temiz.csv` (jamovi motoru): hangisi varsa aşağıdaki komutlarda o yazılır. İkisi de yoksa önce `/biyoistatistik:veri-temizle` çalıştırılmalı. Bunu söyle ve dur.
+   - jamovi motorunda (`temiz.csv`) iki grup ve çok grup karşılaştırması var. Değerler jamovi'den alınır ve her zaman Python'la doğrulanır (`--dogrula` gerekmez); çeyreklik tanımı (R type 7), iki grupta Mann-Whitney p ve etki büyüklüğü (r_rb) jamovi kuralıyladır, tablo notunda yazar. Çok grupta test seçimi ve ikili karşılaştırmalar (Tukey HSD, Games-Howell, Dunn-Bonferroni) SPSS kipiyle aynıdır; jamovi'de Brown-Forsythe yoktur (tabloda zaten kullanılmaz).
    - `analiz/<ad>/_calisma/kontrol/plan.json`: yoksa önce `/biyoistatistik:veri-kontrol` çalıştırılmalı. Bunu söyle ve dur.
 2. Grup değişkeni:
    - Verildiyse `plan.json` içinde `tip` alanı `kategorik` olmalı. Değilse bunu söyle ve dur.
    - Verilmediyse `plan.json` içindeki kategorik değişkenleri (`spss_ad` ve `baslik`) listele ve hangisine göre karşılaştırılacağını sor.
 3. Çıktı klasörü: `analiz/<ad>/_calisma/karsilastirma/<grup>`. Önce iki grup betiğini çalıştır:
    ```bash
-   "${CLAUDE_PLUGIN_ROOT}/ortak/spss_py.sh" "${CLAUDE_PLUGIN_ROOT}/ortak/karsilastirma.py" "${CLAUDE_PROJECT_DIR}/analiz/<ad>/_calisma/temiz/temiz.sav" "${CLAUDE_PROJECT_DIR}/analiz/<ad>/_calisma/kontrol/plan.json" "<cikti klasoru>" <grup>
+   "${CLAUDE_PLUGIN_ROOT}/ortak/spss_py.sh" "${CLAUDE_PLUGIN_ROOT}/ortak/karsilastirma.py" "${CLAUDE_PROJECT_DIR}/analiz/<ad>/_calisma/temiz/temiz.sav|temiz.csv" "${CLAUDE_PROJECT_DIR}/analiz/<ad>/_calisma/kontrol/plan.json" "<cikti klasoru>" <grup>
    ```
    - Çıkış `0`: İki grup. Adım 5'e geç.
    - Çıkış `1`: Uyumsuzluk var, `tablo.md` yazılmadı. `OK` dışındaki satırları ve `dogrulama:` satırını olduğu gibi göster, dur.
    - Çıkış `4` ve mesaj `YONLENDIR: ...`: Grup üç ya da daha fazla düzeyli. Betik düzey sayısına analizden önce bakar ve hiçbir dosya yazmaz. Adım 4'e geç.
-   - Çıkış `2`: `DURDURULDU:` mesajını olduğu gibi göster ve dur (grup tek düzeyli, `plan.json`'da kategorik değil, veride yok ya da değişkenler metin olarak kayıtlı; sonuncusunda `veri-temizle` yeniden çalıştırılmalı). Bu durumda çok grup betiğine geçme.
+   - Çıkış `2`: `DURDURULDU:` mesajını olduğu gibi göster ve dur (grup tek düzeyli, `plan.json`'da kategorik değil, veride yok ya da değişkenler metin olarak kayıtlı; sonuncusunda `veri-temizle` yeniden çalıştırılmalı; jamovi motoru kurulu değil ya da çalışmadı). Bu durumda çok grup betiğine geçme.
    - Çıkış `3`: SPSS Python bulunamadı. `SPSS_PYTHON` ortam değişkeninin ayarlanması gerekir. Dur.
 4. Çok grup betiğini aynı çıktı klasörüyle çalıştır. `--say` için `plan.json`'daki `tip: sayisal`, `--kat` için `tip: kategorik` değişkenlerin `spss_ad` değerlerini virgülle (boşluksuz) yaz; grup değişkenini ve `kimlik` tipli değişkenleri listeye koyma. Liste boşsa seçeneği boş değerle ver (`--say ""` ya da `--kat ""`). Seçeneği hiç vermezsen betik değişkenleri ölçüm düzeyine göre kendisi seçer ve sonuç `plan.json` ile uyuşmaz.
    ```bash
-   "${CLAUDE_PLUGIN_ROOT}/ortak/spss_py.sh" "${CLAUDE_PLUGIN_ROOT}/ortak/cok_grup.py" "${CLAUDE_PROJECT_DIR}/analiz/<ad>/_calisma/temiz/temiz.sav" "<cikti klasoru>" <grup> --say <v1,v2> --kat <v3,v4>
+   "${CLAUDE_PLUGIN_ROOT}/ortak/spss_py.sh" "${CLAUDE_PLUGIN_ROOT}/ortak/cok_grup.py" "${CLAUDE_PROJECT_DIR}/analiz/<ad>/_calisma/temiz/temiz.sav|temiz.csv" "<cikti klasoru>" <grup> --say <v1,v2> --kat <v3,v4>
    ```
    - Çıkış `0`: Adım 6'ya geç. Ancak tüm değişkenler `## NOT ... atlandi` ile atlandıysa ve tablo yoksa grubun üçten az düzeyi vardır. Bunu söyle ve dur.
    - Çıkış `1`: `## FARK`, `## EKSIK`, `## PY_YOK` satırlarını ve `## OZET` satırını olduğu gibi göster. Tabloları gösterme, dur.

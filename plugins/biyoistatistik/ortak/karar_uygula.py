@@ -1,8 +1,12 @@
 # -*- coding: utf-8 -*-
-# Karar listesini uygular ve temiz SPSS dosyasi uretir. Hicbir karar tahmin edilmez:
+# Karar listesini uygular ve temiz veri dosyasi uretir. Hicbir karar tahmin edilmez:
 # bos, gecersiz veya celiskili karar varsa hicbir sey yapilmadan durur.
-# Kullanim: python karar_uygula.py veri.xlsx kontrol_klasoru [kararlar.csv] [cikti_klasoru]
-import sys, os, io, csv, json, hashlib, re, datetime
+# Kullanim: python karar_uygula.py veri.xlsx kontrol_klasoru [kararlar.csv] [cikti_klasoru] [--motor spss|jamovi]
+# Motor: spss -> temiz.sav (SPSS uygular, Python dogrular); jamovi -> temiz.csv + temiz_meta.json (Python yazar;
+# Excel R/openxlsx ile ikinci kez okunur, yazilan dosya R ile geri okunup dogrulanir). Varsayilan: SPSS Python'u
+# ile calisiliyorsa spss, degilse jamovi. Projenin motoru bu secimle belirlenir; analizler veri dosyasindan anlar.
+import sys, os, io, csv, json, hashlib, re, datetime, importlib.util
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from xlsx_oku import oku, tablo, fold
 
 def dur(msg):
@@ -10,6 +14,13 @@ def dur(msg):
     sys.exit(2)
 
 a = sys.argv[1:]
+MOTOR = None
+if '--motor' in a:
+    i_ = a.index('--motor'); MOTOR = a[i_ + 1] if i_ + 1 < len(a) else ''; del a[i_:i_ + 2]
+    if MOTOR not in ('spss', 'jamovi'):
+        dur('--motor spss ya da jamovi olmali')
+if MOTOR is None:
+    MOTOR = 'spss' if importlib.util.find_spec('spss') else 'jamovi'
 if len(a) < 2:
     dur('kullanim: karar_uygula.py veri.xlsx kontrol_klasoru [kararlar.csv] [cikti_klasoru]')
 xlsx, kont = a[0], a[1]
@@ -191,7 +202,38 @@ def esit(e, g, tarihmi):
         return e == g
     return abs(e - g) <= (1.0 if tarihmi else 1e-9 * max(1.0, abs(e)))
 
+def yeni(v):
+    if v[0] == 'HARIC': return '(eksik / analiz disi)'
+    if v[0] == 'SAYI': return '%g' % v[1]
+    if v[0] == 'TARIH': return v[1].strftime('%d.%m.%Y')
+    return 'degismedi'
+
+def rapor(kalan, orj_notu):
+    R = ['UYGULANAN KARARLAR', 'Kaynak: ' + os.path.abspath(xlsx), 'Karar dosyasi: ' + os.path.abspath(kfile), '']
+    for key in sorted(UYG, key=lambda k: (int(META[k]['no']) if META[k]['no'].isdigit() else 0)):
+        x = META[key]
+        R.append('no %s | satir %d | %s %s | %s: %s -> %s (%s)' % (
+            x['no'], key[0], KIM['spss_ad'], x['hasta'], key[1], x['deger'], yeni(UYG[key]), x['ham']))
+    R += ['', 'SILINEN SATIRLAR (SATIR_SIL): ' + (', '.join(map(str, SIL)) or 'yok'),
+          'BOS SATIRLAR (cikarildi): ' + (', '.join(map(str, BOS)) or 'yok')]
+    if yok_sayilan:
+        R += ['', 'UYGULANMAYAN (satir silindi):'] + ['  ' + y for y in yok_sayilan]
+    if uyari:
+        R += ['', 'UYARILAR:'] + ['  ' + u for u in uyari]
+    R += ['', 'Kalan vaka: %d' % kalan, orj_notu, 'Cikti: ' + out]
+    with io.open(os.path.join(out, 'degisiklikler.txt'), 'w', encoding='utf-8') as f:
+        f.write('\n'.join(R) + '\n')
+    print('\n'.join(R))
+
+if MOTOR == 'jamovi':
+    import karar_jamovi
+    karar_jamovi.uygula(globals())
+    sys.exit(0)
+
 # --- SPSS ---
+for f_ in ('temiz.csv', 'temiz_meta.json'):  # proje tek motorla calisir: eski jamovi ciktisi kaldirilir
+    if os.path.exists(os.path.join(out, f_)):
+        os.remove(os.path.join(out, f_)); print('NOT: onceki jamovi ciktisi (%s) kaldirildi; proje SPSS motoruyla devam ediyor.' % f_)
 import locale
 locale.setlocale(locale.LC_ALL, 'English_United States.1252')
 import spss
@@ -329,26 +371,4 @@ sub(['SAVE OUTFILE=%s /KEEP=satir ALL.' % q(sav)])
 with io.open(os.path.join(out, 'temizle.sps'), 'w', encoding='utf-8-sig') as f:
     f.write('* Otomatik uretilen temizlik sozdizimi (karar_uygula.py).\n\n' + '\n\n'.join(log) + '\n')
 
-def yeni(v):
-    if v[0] == 'HARIC': return '(eksik / analiz disi)'
-    if v[0] == 'SAYI': return '%g' % v[1]
-    if v[0] == 'TARIH': return v[1].strftime('%d.%m.%Y')
-    return 'degismedi'
-
-R = ['UYGULANAN KARARLAR', 'Kaynak: ' + os.path.abspath(xlsx), 'Karar dosyasi: ' + os.path.abspath(kfile), '']
-for key in sorted(UYG, key=lambda k: (int(META[k]['no']) if META[k]['no'].isdigit() else 0)):
-    x = META[key]
-    R.append('no %s | satir %d | %s %s | %s: %s -> %s (%s)' % (
-        x['no'], key[0], KIM['spss_ad'], x['hasta'], key[1], x['deger'], yeni(UYG[key]), x['ham']))
-R += ['', 'SILINEN SATIRLAR (SATIR_SIL): ' + (', '.join(map(str, SIL)) or 'yok'),
-      'BOS SATIRLAR (cikarildi): ' + (', '.join(map(str, BOS)) or 'yok')]
-if yok_sayilan:
-    R += ['', 'UYGULANMAYAN (satir silindi):'] + ['  ' + y for y in yok_sayilan]
-if uyari:
-    R += ['', 'UYARILAR:'] + ['  ' + u for u in uyari]
-R += ['', 'Kalan vaka: %d' % spss.GetCaseCount(),
-      'Her degiskenin Excel orijinali <ad>_orj olarak dosyada duruyor.',
-      'Cikti: ' + out]
-with io.open(os.path.join(out, 'degisiklikler.txt'), 'w', encoding='utf-8') as f:
-    f.write('\n'.join(R) + '\n')
-print('\n'.join(R))
+rapor(spss.GetCaseCount(), 'Her degiskenin Excel orijinali <ad>_orj olarak dosyada duruyor.')

@@ -16,8 +16,9 @@
 import sys, os, io, json, math, locale, argparse
 import xml.etree.ElementTree as ET
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import motor
 from istat import holm, chi2_p
-from sagkalim_istat import km, medyan, medyan_se, s_zamanda, loglog_ga, logrank, cox, skor_testi, Z975
+from sagkalim_istat import km, medyan, medyan_r, medyan_se, s_zamanda, loglog_ga, logrank, cox, skor_testi, Z975
 ESIK_GRUP = 10
 ESIK_EPV = 10
 
@@ -29,6 +30,10 @@ ap.add_argument('--dogrula', action='store_true')
 A = ap.parse_args()
 DOGRULA = A.dogrula
 sav, out = os.path.abspath(A.sav), os.path.abspath(A.cikti)
+JAMOVI = motor.jamovi_mi(sav)
+if JAMOVI:
+    DOGRULA = True  # jamovi kipinde her deger her zaman Python'la karsilastirilir
+    sys.stdout.reconfigure(encoding='utf-8')
 plan = json.load(io.open(A.plan, encoding='utf-8'))
 PD = {d['spss_ad']: d for d in plan['degiskenler']}
 
@@ -51,39 +56,50 @@ for v in [A.grup] + COX:
 if A.grup and A.grup in COX:
     pass  # grup Cox modelinde aciklayici olabilir
 
-locale.setlocale(locale.LC_ALL, 'English_United States.1252')
-import spss
-try:
-    spss.Submit("SET LOCALE='English_United States.1252'.")
-except Exception as e:
-    print('locale bootstrap:', e)
+if not JAMOVI:
+    locale.setlocale(locale.LC_ALL, 'English_United States.1252')
+    import spss
+    try:
+        spss.Submit("SET LOCALE='English_United States.1252'.")
+    except Exception as e:
+        print('locale bootstrap:', e)
 
 
 def q(s):
     return "'" + str(s).replace("'", "''") + "'"
 
 
-spss.Submit('SET OLANG=ENGLISH DECIMAL=DOT TVARS=NAMES TNUMBERS=VALUES.\nGET FILE=%s.' % q(sav.replace(os.sep, '/')))
-if os.environ.get('BIYO_AYRINTI') != '1':
-    spss.SetOutput('OFF')
-ADLAR = [spss.GetVariableName(i) for i in range(spss.GetVariableCount())]
-etiket = {}
-try:
-    import spssaux
-    vd = spssaux.VariableDict()
-    for v in ADLAR:
-        try:
-            etiket[v] = {float(k_): s for k_, s in vd[v].ValueLabels.items()}
-        except Exception:
-            etiket[v] = {}
-except Exception as e:
-    print('deger etiketleri okunamadi:', e)
+if JAMOVI:
+    try:
+        KOLV, META = motor.veri_oku(sav)
+    except motor.MotorHatasi as e:
+        dur(str(e))
+    ADLAR = list(KOLV)
+    TIPM = {x['ad']: x.get('tip') for x in META.get('degiskenler', [])}
+    _et = motor.etiketler(META)
+    etiket = {v: _et.get(v, {}) for v in ADLAR}
+else:
+    spss.Submit('SET OLANG=ENGLISH DECIMAL=DOT TVARS=NAMES TNUMBERS=VALUES.\nGET FILE=%s.' % q(sav.replace(os.sep, '/')))
+    if os.environ.get('BIYO_AYRINTI') != '1':
+        spss.SetOutput('OFF')
+    ADLAR = [spss.GetVariableName(i) for i in range(spss.GetVariableCount())]
+    etiket = {}
+    try:
+        import spssaux
+        vd = spssaux.VariableDict()
+        for v in ADLAR:
+            try:
+                etiket[v] = {float(k_): s for k_, s in vd[v].ValueLabels.items()}
+            except Exception:
+                etiket[v] = {}
+    except Exception as e:
+        print('deger etiketleri okunamadi:', e)
 
 
 def plan_tip(v):
     if v not in PD: dur('%s plan.json icinde yok' % v)
-    if v not in ADLAR: dur('%s veri dosyasinda (temiz.sav) yok' % v)
-    if spss.GetVariableType(ADLAR.index(v)) != 0:
+    if v not in ADLAR: dur('%s veri dosyasinda (%s) yok' % (v, os.path.basename(sav)))
+    if (TIPM.get(v) not in ('sayisal', 'kategorik')) if JAMOVI else spss.GetVariableType(ADLAR.index(v)) != 0:
         dur('%s metin (string) olarak kayitli; betik sayi kodlu degisken bekler. /biyoistatistik:veri-temizle yeniden calistirilmali.' % v)
     return PD[v]['tip']
 
@@ -100,9 +116,12 @@ for v in COX:
     if plan_tip(v) not in ('sayisal', 'kategorik'): dur('aciklayici %s sayisal ya da kategorik olmali' % v)
 tum = [A.sure, A.olay] + ([GR] if GR else []) + [v for v in COX if v != GR]
 idx = {v: i for i, v in enumerate(tum)}
-cur = spss.Cursor([ADLAR.index(v) for v in tum], accessType='r'); rows = cur.fetchall(); cur.close()
+if JAMOVI:
+    rows = list(zip(*[KOLV[v] for v in tum]))
+else:
+    cur = spss.Cursor([ADLAR.index(v) for v in tum], accessType='r'); rows = cur.fetchall(); cur.close()
 CAKISAN = [v for v in ADLAR if v.upper() == 'T_COV_' or v.lower().startswith('d_') and any(v.lower().startswith('d_%s_' % c.lower()) for c in COX)]
-if CAKISAN:
+if CAKISAN and not JAMOVI:  # jamovi kipinde calisma degiskeni olusturulmaz
     dur('veride betigin calisma degiskenleriyle ayni adli degisken var (%s); adi veri-temizle oncesinde degistirilmeli.' % ', '.join(CAKISAN))
 neg = [r for r in rows if r[0] is not None and r[0] < 0]
 if neg: dur('sure degiskeninde %d negatif deger var; veri kontrolunde duzeltilmeli' % len(neg))
@@ -125,8 +144,30 @@ else:
 
 # ---------------- SPSS yardimcilari ----------------
 os.makedirs(out, exist_ok=True)
-import spv
-spv.baslat(out)
+
+
+def jsay(x):
+    if isinstance(x, bool) or not isinstance(x, (int, float)): return None
+    return None if math.isnan(x) or math.isinf(x) else float(x)
+
+
+def liste(x):  # R tek elemanli vektoru skaler yazar
+    return [] if x is None else (x if isinstance(x, list) else [x])
+
+
+def r_cagir(ad, ek):
+    is_ = {'veri': sav, 'meta': os.path.join(os.path.dirname(sav), motor.META), 'sure': A.sure, 'olay': A.olay, 'olay_kod': OK_,
+           'grup': GR, 'gkod': [c for c in gkod if c is not None], 'zamanlar': ZAM, 'km': False, 'kolon': [], 'ph': False}
+    is_.update(ek)
+    try:
+        return motor.r_calistir('sag', is_, os.path.join(out, '_motor'), ad)[0]
+    except motor.MotorHatasi as e:
+        dur(str(e))
+
+
+if not JAMOVI:
+    import spv
+    spv.baslat(out)
 NS = '{http://www.ibm.com/software/analytics/spss/xml/oms}'
 
 
@@ -179,14 +220,15 @@ def bul(H, st, *parca):
 UYUM, YEDEK = [], []
 
 
-def kontrol(ne, py, sp, tol=None):
+def kontrol(ne, py, sp, tol=None, bos_olabilir=False):
+    # bos_olabilir: deger tanimli olarak yok olabilir (or. ulasilmayan GA siniri); bir tarafta var digerinde yoksa uyumsuzluktur
     if not DOGRULA:
         if sp is None and py is not None: YEDEK.append(ne)
         return py if sp is None else sp
     if py is None or (isinstance(py, float) and py != py):
         UYUM.append((ne, py, sp, 'OK' if sp is None else 'UYUMSUZ')); return sp
     if sp is None:
-        UYUM.append((ne, py, None, 'SPSS_YOK')); return py
+        UYUM.append((ne, py, None, 'UYUMSUZ' if bos_olabilir else ('JAMOVI_YOK' if JAMOVI else 'SPSS_YOK'))); return py
     t = tol if tol is not None else max(1e-6, 1e-6 * abs(sp))
     UYUM.append((ne, py, sp, 'OK' if abs(py - sp) <= t else 'UYUMSUZ'))
     return sp
@@ -205,7 +247,12 @@ if dis_km:
 if not km_rows: dur('analiz edilecek hasta yok')
 if sum(1 for r in km_rows if r[1] == OK_) == 0: dur('hic olay yok (%s = %s); sagkalim analizi yapilamaz' % (bas(A.olay), vet(A.olay, OK_)))
 by = (' BY %s' % GR) if GR else ''
-H = calistir('km', ['KM %s%s /STATUS=%s(%g) /PRINT TABLE MEAN /PERCENTILES%s.' % (A.sure, by, A.olay, OK_, ' /TEST LOGRANK /COMPARE OVERALL POOLED' if GR else '')])
+if JAMOVI:
+    J = r_cagir('sag_km', {'km': True}); H = None
+    print('motor: jamovi %s (R %s, survival %s)' % (motor.surum().get('jamovi'), J['motor']['R'], J['motor']['survival']))
+    for k_, m_ in (J.get('hatalar') or {}).items(): NOT.append('jamovi (R) hatası (%s): %s' % (k_, m_))
+else:
+  H = calistir('km', ['KM %s%s /STATUS=%s(%g) /PRINT TABLE MEAN /PERCENTILES%s.' % (A.sure, by, A.olay, OK_, ' /TEST LOGRANK /COMPARE OVERALL POOLED' if GR else '')])
 for c in gkod:
     gr_ = [r for r in km_rows if c is None or r[idx[GR]] == c]
     yol = [float(c)] if c is not None else []
@@ -214,52 +261,80 @@ for c in gkod:
     G = {'kod': c, 'etiket': ad_, 'n': len(gr_), 'olay_n': sum(e_)}
     if not gr_:
         NOT.append('%s grubunda hasta yok.' % ad_); continue
-    kontrol('%s.n' % ad_, float(G['n']), bul(H, 'Case Processing Summary', *(yol + ['Total N'])) if c is not None else bul(H, 'Case Processing Summary', 'Total N'), 0)
-    kontrol('%s.olay' % ad_, float(G['olay_n']), bul(H, 'Case Processing Summary', *(yol + ['N of Events'])) if c is not None else bul(H, 'Case Processing Summary', 'N of Events'), 0)
-    T = km(t_, e_)
-    # SPSS yasam tablosu: olay satirlarindaki (son bagli satir) S ve SE
-    sat = {}
-    for s, yl, n in H:
-        if s != 'Survival Table' or n is None: continue
-        if c is not None and not any(_es(y, float(c)) for y in yl[:3]): continue
-        if 'Number' not in yl: continue
-        k = yl[yl.index('Number') + 1]
-        r_ = sat.setdefault(k, {})
-        son = yl[-1]
-        if son == 'Time': r_['t'] = n
-        elif son == 'Estimate': r_['S'] = n
-        elif son == 'Std. Error': r_['se'] = n
-    sp_olay = sorted((r_['t'], r_['S'], r_.get('se')) for r_ in sat.values() if 'S' in r_ and 't' in r_)
-    py_olay = [(r['t'], r['S'], r['se']) for r in T if r['d']]
-    kontrol('%s.km_olay_zamani_sayisi' % ad_, float(len(py_olay)), float(len(sp_olay)), 0)
-    if len(py_olay) == len(sp_olay) and py_olay:
-        kontrol('%s.km_S_en_buyuk_fark' % ad_, 0.0, max(abs(a[1] - b[1]) for a, b in zip(py_olay, sp_olay)), 1e-6)
-        kontrol('%s.km_SE_en_buyuk_fark' % ad_, 0.0, max(abs(a[2] - (b[2] or 0)) for a, b in zip(py_olay, sp_olay)), 1e-6)
-        kontrol('%s.km_zaman_en_buyuk_fark' % ad_, 0.0, max(abs(a[0] - b[0]) for a, b in zip(py_olay, sp_olay)), 1e-9)
-        egri = [(a, b, s) for a, b, s in sp_olay]
-    else:
+    if JAMOVI:
+        JG = (J.get('gruplar') or {}).get('tum' if c is None else '%g' % c) or {}
+        kontrol('%s.n' % ad_, float(G['n']), jsay(JG.get('n')), 0)
+        kontrol('%s.olay' % ad_, float(G['olay_n']), jsay(JG.get('olay')), 0)
+        T = km(t_, e_)
+        py_olay = [(r['t'], r['S'], r['se']) for r in T if r['d']]
+        jt, jS, jse = liste(JG.get('olay_t')), liste(JG.get('olay_S')), liste(JG.get('olay_se'))
+        # S=0 olan noktada R'in standart hatasi tanimsiz (Inf -> null); Python 0 yazar (SPSS gibi)
+        jse = [0.0 if (b is None and jsay(a) == 0.0) else b for a, b in zip(jS, jse)]
+        r_olay = [(jsay(a), jsay(b), jsay(c_)) for a, b, c_ in zip(jt, jS, jse)]
+        kontrol('%s.km_olay_zamani_sayisi' % ad_, float(len(py_olay)), float(len(r_olay)) if 'olay_t' in JG else None, 0)
+        if len(py_olay) == len(r_olay) and py_olay:
+            if any(None in x for x in r_olay):
+                kontrol('%s.km_eksik_deger' % ad_, 0.0, None)
+            else:
+                kontrol('%s.km_S_en_buyuk_fark' % ad_, 0.0, max(abs(a[1] - b[1]) for a, b in zip(py_olay, r_olay)), 1e-6)
+                kontrol('%s.km_SE_en_buyuk_fark' % ad_, 0.0, max(abs(a[2] - b[2]) for a, b in zip(py_olay, r_olay)), 1e-6)
+                kontrol('%s.km_zaman_en_buyuk_fark' % ad_, 0.0, max(abs(a[0] - b[0]) for a, b in zip(py_olay, r_olay)), 1e-9)
         egri = py_olay
-    G['egri'] = [list(x) for x in egri]
-    G['sansur'] = sorted(set(r['t'] for r in T if r['c']))
-    G['veri'] = sorted(zip(t_, e_))
-    md_py = medyan(T)
-    MMT = 'Means and Medians for Survival Time'
-    # bir grupta hic olay yoksa SPSS ortalama/medyan tablosunu yazmaz; medyan ve SE Percentiles tablosunda da var
-    md_sp = bul(H, MMT, *(yol + ['Median', 'Estimate']))
-    ms_sp = bul(H, MMT, *(yol + ['Median', 'Std. Error']))
-    if md_sp is None:
-        md_sp = bul(H, 'Percentiles', *(yol + ['50.0%', 'Estimate']))
-        ms_sp = bul(H, 'Percentiles', *(yol + ['50.0%', 'Std. Error']))
-    G['medyan'] = kontrol('%s.medyan' % ad_, md_py, md_sp, 1e-9)
-    G['medyan_se'] = kontrol('%s.medyan_se' % ad_, medyan_se(T, md_py), ms_sp, 1e-6)
-    if G['medyan'] is not None and G['medyan_se'] is not None:
-        la, ua = bul(H, MMT, *(yol + ['Median', 'Lower Bound'])), bul(H, MMT, *(yol + ['Median', 'Upper Bound']))
-        if la is None and md_sp is not None and ms_sp is not None:
-            la, ua = md_sp - 1.96 * ms_sp, md_sp + 1.96 * ms_sp
-        G['medyan_alt'] = kontrol('%s.medyan_ga_alt' % ad_, G['medyan'] - 1.96 * G['medyan_se'], la, 1e-5)
-        G['medyan_ust'] = kontrol('%s.medyan_ga_ust' % ad_, G['medyan'] + 1.96 * G['medyan_se'], ua, 1e-5)
+        G['egri'] = [list(x) for x in egri]
+        G['sansur'] = sorted(set(r['t'] for r in T if r['c']))
+        G['veri'] = sorted(zip(t_, e_))
+        md_, ma_, mu_ = medyan_r(T)
+        G['medyan'] = kontrol('%s.medyan' % ad_, md_, jsay(JG.get('medyan')), 1e-9, bos_olabilir=True)
+        G['medyan_se'] = None  # R yonteminde medyanin standart hatasi yok; GA guven bantlarindan
+        G['medyan_alt'] = kontrol('%s.medyan_ga_alt' % ad_, ma_, jsay(JG.get('medyan_alt')), 1e-9, bos_olabilir=True)
+        G['medyan_ust'] = kontrol('%s.medyan_ga_ust' % ad_, mu_, jsay(JG.get('medyan_ust')), 1e-9, bos_olabilir=True)
     else:
-        G['medyan_alt'] = G['medyan_ust'] = None
+        kontrol('%s.n' % ad_, float(G['n']), bul(H, 'Case Processing Summary', *(yol + ['Total N'])) if c is not None else bul(H, 'Case Processing Summary', 'Total N'), 0)
+        kontrol('%s.olay' % ad_, float(G['olay_n']), bul(H, 'Case Processing Summary', *(yol + ['N of Events'])) if c is not None else bul(H, 'Case Processing Summary', 'N of Events'), 0)
+        T = km(t_, e_)
+        # SPSS yasam tablosu: olay satirlarindaki (son bagli satir) S ve SE
+        sat = {}
+        for s, yl, n in H:
+            if s != 'Survival Table' or n is None: continue
+            if c is not None and not any(_es(y, float(c)) for y in yl[:3]): continue
+            if 'Number' not in yl: continue
+            k = yl[yl.index('Number') + 1]
+            r_ = sat.setdefault(k, {})
+            son = yl[-1]
+            if son == 'Time': r_['t'] = n
+            elif son == 'Estimate': r_['S'] = n
+            elif son == 'Std. Error': r_['se'] = n
+        sp_olay = sorted((r_['t'], r_['S'], r_.get('se')) for r_ in sat.values() if 'S' in r_ and 't' in r_)
+        py_olay = [(r['t'], r['S'], r['se']) for r in T if r['d']]
+        kontrol('%s.km_olay_zamani_sayisi' % ad_, float(len(py_olay)), float(len(sp_olay)), 0)
+        if len(py_olay) == len(sp_olay) and py_olay:
+            kontrol('%s.km_S_en_buyuk_fark' % ad_, 0.0, max(abs(a[1] - b[1]) for a, b in zip(py_olay, sp_olay)), 1e-6)
+            kontrol('%s.km_SE_en_buyuk_fark' % ad_, 0.0, max(abs(a[2] - (b[2] or 0)) for a, b in zip(py_olay, sp_olay)), 1e-6)
+            kontrol('%s.km_zaman_en_buyuk_fark' % ad_, 0.0, max(abs(a[0] - b[0]) for a, b in zip(py_olay, sp_olay)), 1e-9)
+            egri = [(a, b, s) for a, b, s in sp_olay]
+        else:
+            egri = py_olay
+        G['egri'] = [list(x) for x in egri]
+        G['sansur'] = sorted(set(r['t'] for r in T if r['c']))
+        G['veri'] = sorted(zip(t_, e_))
+        md_py = medyan(T)
+        MMT = 'Means and Medians for Survival Time'
+        # bir grupta hic olay yoksa SPSS ortalama/medyan tablosunu yazmaz; medyan ve SE Percentiles tablosunda da var
+        md_sp = bul(H, MMT, *(yol + ['Median', 'Estimate']))
+        ms_sp = bul(H, MMT, *(yol + ['Median', 'Std. Error']))
+        if md_sp is None:
+            md_sp = bul(H, 'Percentiles', *(yol + ['50.0%', 'Estimate']))
+            ms_sp = bul(H, 'Percentiles', *(yol + ['50.0%', 'Std. Error']))
+        G['medyan'] = kontrol('%s.medyan' % ad_, md_py, md_sp, 1e-9)
+        G['medyan_se'] = kontrol('%s.medyan_se' % ad_, medyan_se(T, md_py), ms_sp, 1e-6)
+        if G['medyan'] is not None and G['medyan_se'] is not None:
+            la, ua = bul(H, MMT, *(yol + ['Median', 'Lower Bound'])), bul(H, MMT, *(yol + ['Median', 'Upper Bound']))
+            if la is None and md_sp is not None and ms_sp is not None:
+                la, ua = md_sp - 1.96 * ms_sp, md_sp + 1.96 * ms_sp
+            G['medyan_alt'] = kontrol('%s.medyan_ga_alt' % ad_, G['medyan'] - 1.96 * G['medyan_se'], la, 1e-5)
+            G['medyan_ust'] = kontrol('%s.medyan_ga_ust' % ad_, G['medyan'] + 1.96 * G['medyan_se'], ua, 1e-5)
+        else:
+            G['medyan_alt'] = G['medyan_ust'] = None
     # istenen zamanlarda S(t): SPSS'in (dogrulanmis) yasam tablosundan; GA log(-log) donusumuyle
     G['zamanda'] = []
     for z in ZAM:
@@ -269,18 +344,33 @@ for c in gkod:
         risk = sum(1 for x in t_ if x >= z)
         alt, ust = loglog_ga(S, se)
         G['zamanda'].append({'t': z, 'S': S, 'se': se, 'alt': alt, 'ust': ust, 'risk': risk})
+        if JAMOVI:  # ayni zamandaki R degerleri (summary(survfit, times)); bantlar yalniz 0<S<1 iken tanimli
+            JZ = JG.get('zamanda') or {}
+            zi = [i_ for i_, x_ in enumerate(liste(JZ.get('t'))) if jsay(x_) is not None and abs(x_ - z) < 1e-9]
+            rz = (lambda k_: jsay(liste(JZ.get(k_))[zi[0]]) if zi and zi[0] < len(liste(JZ.get(k_))) else None)
+            Zs = G['zamanda'][-1]
+            Zs['S'] = kontrol('%s.S_%g' % (ad_, z), Zs['S'], rz('S'), 1e-9)
+            if 0 < Zs['S'] < 1:
+                Zs['alt'] = kontrol('%s.S_alt_%g' % (ad_, z), Zs['alt'], rz('alt'), 1e-6, bos_olabilir=True)
+                Zs['ust'] = kontrol('%s.S_ust_%g' % (ad_, z), Zs['ust'], rz('ust'), 1e-6, bos_olabilir=True)
+            kontrol('%s.risk_%g' % (ad_, z), float(risk), rz('risk'), 0)
         if risk == 0:
             NOT.append('%s: %g zamanında risk altında hasta kalmamıştır; bu zamandaki sağkalım tahmini son gözlemden taşınmıştır ve yorumlanmamalıdır.' % (ad_, z))
     if G['n'] < ESIK_GRUP:
         NOT.append('%s grubunda %d hasta var (%d\'dan az); Kaplan-Meier tahminleri ve güven aralıkları güvenilir olmayabilir.' % (ad_, G['n'], ESIK_GRUP))
     if G['medyan'] is None:
         NOT.append('%s: sağkalım olasılığı izlem süresince 0.5\'in altına inmediği için medyan sağkalım hesaplanamamıştır ("ulaşılmadı").' % ad_)
-    elif G['medyan_se'] is None:
+    elif JAMOVI and G['medyan_ust'] is None:
+        NOT.append('%s: medyan sağkalımın %%95 GA %s sınırı, sağkalım eğrisinin güven bandı izlem süresince 0.5\'in altına inmediği için hesaplanamamıştır (tabloda "ulaşılmadı").'
+                   % (ad_, 'alt ve üst' if G['medyan_alt'] is None else 'üst'))
+    elif not JAMOVI and G['medyan_se'] is None:
         NOT.append('%s: medyan sağkalımın standart hatası hesaplanamadığı için güven aralığı verilmemiştir.' % ad_)
     sonuc['gruplar'].append(G)
 if GR:
     t_ = [r[0] for r in km_rows]; e_ = [1 if r[1] == OK_ else 0 for r in km_rows]; g_ = [r[idx[GR]] for r in km_rows]
     LR = logrank(t_, e_, g_)
+    JL = (J.get('logrank') or {}) if JAMOVI else {}
+    if JAMOVI: bul = lambda H_, st_, a_, k_: jsay(JL.get({'Chi-Square': 'ki2', 'df': 'df', 'Sig.': 'p'}[k_]))
     L = {'ki2': kontrol('logrank.ki2', LR['ki2'], bul(H, 'Overall Comparisons', '~Log Rank', 'Chi-Square'), 1e-5),
          'df': kontrol('logrank.df', float(LR['df']), bul(H, 'Overall Comparisons', '~Log Rank', 'df'), 0),
          'p': kontrol('logrank.p', LR['p'], bul(H, 'Overall Comparisons', '~Log Rank', 'Sig.'), 1e-6)}
@@ -317,43 +407,57 @@ if COX:
     for ad, v, c in kolon:
         if c is not None:
             kom.append('COMPUTE %s = (%s = %s).' % (ad, v, repr(float(c))))
-    if kom: spss.Submit(kom + ['EXECUTE.'])  # eksik v -> kukla da eksik: COXREG liste bazinda disler
+    if kom and not JAMOVI: spss.Submit(kom + ['EXECUTE.'])  # eksik v -> kukla da eksik: COXREG liste bazinda disler
     adlar = ' '.join(a for a, _, _ in kolon)
     KR = 'BCON(1E-8) LCON(1E-8) ITERATE(100)'
-    Hc = calistir('cox', ['COXREG %s /STATUS=%s(%g) /METHOD=ENTER %s /PRINT=CI(95) /CRITERIA=%s.' % (A.sure, A.olay, OK_, adlar, KR)])
+    if JAMOVI:
+        JC = r_cagir('sag_cox', {'kolon': [{'ad': a_, 'degisken': v_, 'kod': c_} for a_, v_, c_ in kolon], 'ph': not any(x == 0 for x in t_)})
+        for k_, m_ in (JC.get('hatalar') or {}).items(): NOT.append('jamovi (R) hatası (%s): %s' % (k_, m_))
+        JX = JC.get('cox') or {}
+        def cx(k_, j_=None):
+            v_ = liste(JX.get(k_)) if j_ is not None else JX.get(k_)
+            return jsay(v_[j_] if j_ is not None and j_ < len(v_) else (None if j_ is not None else v_))
+        def cph(j_, k_):
+            L_ = liste(JC.get('ph'))
+            return jsay((L_[j_] or {}).get(k_)) if j_ < len(L_) and isinstance(L_[j_], dict) else None
+    else:
+      Hc = calistir('cox', ['COXREG %s /STATUS=%s(%g) /METHOD=ENTER %s /PRINT=CI(95) /CRITERIA=%s.' % (A.sure, A.olay, OK_, adlar, KR)])
     try:
         C = cox(t_, e_, X)
     except ValueError:
         dur('Cox modeli kestirilemedi (tekil bilgi matrisi: degiskenler arasinda tam dogrusal baglanti ya da bos kategori olabilir)')
     if not C['yakinsadi'] or any(abs(b) > 15 for b in C['b']):
         NOT.append('Cox modelinde katsayılardan biri çok büyük (|B|>15) ya da model yakınsamadı; bir kategoride hiç olay olmaması (tam ayrışma) olası. Bu satırların HR ve GA değerleri yorumlanmamalıdır.')
-    kontrol('cox.n_olay', float(olay_n), bul(Hc, 'Case Processing Summary', '~Cases available', 'Event', 'N'), 0)
-    kontrol('cox.n', float(len(cx_rows)), bul(Hc, 'Case Processing Summary', '~Cases available', 'Total', 'N'), 0)
+    kontrol('cox.n_olay', float(olay_n), cx('olay') if JAMOVI else bul(Hc, 'Case Processing Summary', '~Cases available', 'Event', 'N'), 0)
+    kontrol('cox.n', float(len(cx_rows)), cx('n') if JAMOVI else bul(Hc, 'Case Processing Summary', '~Cases available', 'Total', 'N'), 0)
     K = []
     for j, (ad, v, c) in enumerate(kolon):
         R = {'ad': ad, 'degisken': v, 'kod': c}
         VE = 'Variables in the Equation'
-        R['B'] = kontrol(ad + '.B', C['b'][j], bul(Hc, VE, ad, 'B'), 1e-6)
-        R['SE'] = kontrol(ad + '.SE', C['se'][j], bul(Hc, VE, ad, 'SE'), 1e-6)
-        R['Wald'] = kontrol(ad + '.Wald', C['wald'][j], bul(Hc, VE, ad, 'Wald'), max(1e-5, 1e-6 * C['wald'][j]))
-        R['p'] = kontrol(ad + '.p', C['p'][j], bul(Hc, VE, ad, 'Sig.'), 1e-6)
-        R['HR'] = kontrol(ad + '.HR', C['HR'][j], bul(Hc, VE, ad, 'Exp(B)'), max(1e-6, 1e-6 * C['HR'][j]))
-        R['alt'] = kontrol(ad + '.HR_alt', C['alt'][j], bul(Hc, VE, ad, '~95', 'Lower'), max(1e-6, 1e-6 * C['alt'][j]))
-        R['ust'] = kontrol(ad + '.HR_ust', C['ust'][j], bul(Hc, VE, ad, '~95', 'Upper'), max(1e-6, 1e-6 * C['ust'][j]))
+        R['B'] = kontrol(ad + '.B', C['b'][j], (cx('B', j) if JAMOVI else bul(Hc, VE, ad, 'B')), 1e-6)
+        R['SE'] = kontrol(ad + '.SE', C['se'][j], (cx('SE', j) if JAMOVI else bul(Hc, VE, ad, 'SE')), 1e-6)
+        R['Wald'] = kontrol(ad + '.Wald', C['wald'][j], ((cx('z', j) ** 2 if cx('z', j) is not None else None) if JAMOVI else bul(Hc, VE, ad, 'Wald')), max(1e-5, 1e-6 * C['wald'][j]))
+        R['p'] = kontrol(ad + '.p', C['p'][j], (cx('p', j) if JAMOVI else bul(Hc, VE, ad, 'Sig.')), 1e-6)
+        R['HR'] = kontrol(ad + '.HR', C['HR'][j], (cx('HR', j) if JAMOVI else bul(Hc, VE, ad, 'Exp(B)')), max(1e-6, 1e-6 * C['HR'][j]))
+        R['alt'] = kontrol(ad + '.HR_alt', C['alt'][j], (cx('alt', j) if JAMOVI else bul(Hc, VE, ad, '~95', 'Lower')), max(1e-6, 1e-6 * C['alt'][j]))
+        R['ust'] = kontrol(ad + '.HR_ust', C['ust'][j], (cx('ust', j) if JAMOVI else bul(Hc, VE, ad, '~95', 'Upper')), max(1e-6, 1e-6 * C['ust'][j]))
         K.append(R)
     OM = 'Omnibus Tests of Model Coefficients'
-    ll = [n for s, yl, n in Hc if s == OM and yl and yl[-1] == '-2 Log Likelihood' and n is not None]
-    m2ll0, m2ll = (ll + [None, None])[:2] if len(ll) >= 2 else (None, ll[0] if ll else None)
+    if JAMOVI:
+        m2ll = cx('m2ll')
+    else:
+        ll = [n for s, yl, n in Hc if s == OM and yl and yl[-1] == '-2 Log Likelihood' and n is not None]
+        m2ll0, m2ll = (ll + [None, None])[:2] if len(ll) >= 2 else (None, ll[0] if ll else None)
     COXR = {'n': len(cx_rows), 'olay_n': olay_n, 'dislanan': dis, 'katsayilar': K, 'referans': ref,
             '-2LL': kontrol('cox.-2LL', -2 * C['LL'], m2ll, 1e-5),
-            'lr': {'ki2': kontrol('cox.lr_ki2', C['ki2_lr'], bul(Hc, OM, 'Change From Previous Step', 'Chi-square'), 1e-5),
+            'lr': {'ki2': kontrol('cox.lr_ki2', C['ki2_lr'], (cx('lr') if JAMOVI else bul(Hc, OM, 'Change From Previous Step', 'Chi-square')), 1e-5),
                    'df': len(kolon), 'p': None},
             'skor': None, 'EPV': olay_n / float(len(kolon)), 'ph': []}
-    COXR['lr']['df'] = int(kontrol('cox.lr_df', float(len(kolon)), bul(Hc, OM, 'Change From Previous Step', 'df'), 0))
-    COXR['lr']['p'] = kontrol('cox.lr_p', chi2_p(C['ki2_lr'], len(kolon)), bul(Hc, OM, 'Change From Previous Step', 'Sig.'), 1e-6)
+    COXR['lr']['df'] = int(kontrol('cox.lr_df', float(len(kolon)), (cx('lr_df') if JAMOVI else bul(Hc, OM, 'Change From Previous Step', 'df')), 0))
+    COXR['lr']['p'] = kontrol('cox.lr_p', chi2_p(C['ki2_lr'], len(kolon)), (cx('lr_p') if JAMOVI else bul(Hc, OM, 'Change From Previous Step', 'Sig.')), 1e-6)
     sk = skor_testi(t_, e_, X)
-    COXR['skor'] = {'ki2': kontrol('cox.skor_ki2', sk['ki2'], bul(Hc, OM, 'Overall (score)', 'Chi-square'), 1e-5), 'df': sk['df'],
-                    'p': kontrol('cox.skor_p', sk['p'], bul(Hc, OM, 'Overall (score)', 'Sig.'), 1e-6)}
+    COXR['skor'] = {'ki2': kontrol('cox.skor_ki2', sk['ki2'], (cx('skor') if JAMOVI else bul(Hc, OM, 'Overall (score)', 'Chi-square')), 1e-5), 'df': sk['df'],
+                    'p': kontrol('cox.skor_p', sk['p'], (cx('skor_p') if JAMOVI else bul(Hc, OM, 'Overall (score)', 'Sig.')), 1e-6)}
     if dis:
         NOT.append('Cox modeli: süre, olay ya da açıklayıcı değişkenlerden biri eksik %d hasta analize alınmamıştır (liste bazında dışlama; analiz n=%d, olay %d).' % (dis, len(cx_rows), olay_n))
     if COXR['EPV'] < ESIK_EPV:
@@ -363,15 +467,16 @@ if COX:
     if sifir:
         NOT.append('Süre değeri 0 olan %d hasta olduğu için ln(t) tanımsızdır; orantılı hazard varsayımı zamana bağlı terimle sınanmamıştır.' % sifir)
     for j, (ad, v, c) in enumerate([] if sifir else kolon):
-        Hp = calistir('ph_%d' % (j + 1), ['TIME PROGRAM.', 'COMPUTE T_COV_ = %s * LN(T_).' % ad,
+        if not JAMOVI:
+          Hp = calistir('ph_%d' % (j + 1), ['TIME PROGRAM.', 'COMPUTE T_COV_ = %s * LN(T_).' % ad,
                                           'COXREG %s /STATUS=%s(%g) /METHOD=ENTER %s T_COV_ /CRITERIA=%s.' % (A.sure, A.olay, OK_, adlar, KR)])
         try:
             P = cox(t_, e_, X, td=[j])
             pb, pp = P['b'][-1], P['p'][-1]
         except ValueError:
             pb = pp = None
-        ph = {'ad': ad, 'B': kontrol(ad + '.ph_B', pb, bul(Hp, 'Variables in the Equation', 'T_COV_', 'B'), 1e-5),
-              'p': kontrol(ad + '.ph_p', pp, bul(Hp, 'Variables in the Equation', 'T_COV_', 'Sig.'), 1e-5)}
+        ph = {'ad': ad, 'B': kontrol(ad + '.ph_B', pb, cph(j, 'B') if JAMOVI else bul(Hp, 'Variables in the Equation', 'T_COV_', 'B'), 1e-5),
+              'p': kontrol(ad + '.ph_p', pp, cph(j, 'p') if JAMOVI else bul(Hp, 'Variables in the Equation', 'T_COV_', 'Sig.'), 1e-5)}
         COXR['ph'].append(ph)
     sonuc['cox'] = COXR
 
@@ -390,9 +495,11 @@ for i, G in enumerate(sonuc['gruplar']):
         mtx = 'Ulaşılmadı'
     elif G['medyan_alt'] is None:
         mtx = '%s (–)' % f2(G['medyan'])
+    elif G['medyan_ust'] is None:  # jamovi (R yontemi): ust sinir ulasilmadi
+        mtx = '%s (%s–ulaşılmadı)' % (f2(G['medyan']), f2(G['medyan_alt']))
     else:
         mtx = '%s (%s–%s)' % (f2(G['medyan']), f2(max(0.0, G['medyan_alt'])), f2(G['medyan_ust']))
-        if G['medyan_alt'] < 0:
+        if G['medyan_alt'] < 0 and not JAMOVI:
             NOT.append('%s: medyan sağkalımın %%95 GA alt sınırı SPSS\'te negatif (%s) çıktığı için tabloda 0 gösterilmiştir.' % (G['etiket'], f2(G['medyan_alt'])))
     hz = []
     for Z in G['zamanda']:
@@ -406,7 +513,8 @@ if GR:
     ALT.append('ᵃ Log-rank (Mantel-Cox) testi: χ²(%d)=%.2f.' % (sonuc['logrank']['df'], sonuc['logrank']['ki2']))
 ALT.append('Sağkalım Kaplan-Meier yöntemiyle kestirilmiştir. Olay: %s = %s; diğer hastalar son izlem zamanında sansürlenmiştir. Süre: %s.'
            % (bas(A.olay), vet(A.olay, OK_), BIRIM))
-ALT.append('Medyan sağkalım için %95 GA, SPSS Kaplan-Meier çıktısındaki standart hatayla (medyan ± 1.96 × SH) verilmiştir.'
+ALT.append(('Medyan sağkalım için %95 GA, Kaplan-Meier eğrisinin log(−log) dönüşümlü %95 güven sınırlarının 0.5 düzeyine indiği zamanlardır (Brookmeyer-Crowley yöntemi).'
+            if JAMOVI else 'Medyan sağkalım için %95 GA, SPSS Kaplan-Meier çıktısındaki standart hatayla (medyan ± 1.96 × SH) verilmiştir.')
            + (' Belirli zamanlardaki sağkalım için %95 GA log(−log) dönüşümüyle hesaplanmıştır.' if ZAM else ''))
 ALT.append('Kısaltmalar: GA: güven aralığı.')
 L2 = []
@@ -440,7 +548,13 @@ if COXR:
                   + '. Bu değişkenlerin HR\'si izlem boyunca sabit olmayabilir; tabakalı model ya da zamana bağlı etki eklentide yoktur, bir istatistikçiye danışılmalıdır.') if ph_k
                  else 'Hiçbir parametrede ihlal bulgusu (p<0.05) yoktur.'))
     GN.append('Cox modelinde Holm düzeltmesi uygulanmaz (regresyon ve lojistikle aynı kural).')
-if DOGRULA:
+if JAMOVI:
+    GN.append('Analizler jamovi %s ile yapılmıştır (R %s, survival %s).' % (motor.surum().get('jamovi'), J['motor']['R'], J['motor']['survival']))
+    GN.append('Medyan sağkalım R survival paketinin kuralıyla verilmiştir: sağkalım olasılığının 0.5 ya da altına indiği ilk zaman; '
+              'olasılık tam 0.5 ise bu zaman ile olasılığın 0.5\'in altına indiği ilk zamanın ortalaması (SPSS bu durumda ilk zamanı verir). '
+              '%95 GA güven bantlarından (Brookmeyer-Crowley) hesaplandığı için SPSS\'in medyan ± 1.96 × SH aralığından farklıdır ve simetrik olmayabilir.')
+    GN.append("Doğrulama: tablodaki tüm istatistikler Python'da ve jamovi'de (R, survival) birbirinden bağımsız hesaplanmış, %d/%d değer uyumlu bulunmuştur." % (len(UYUM) - kotu, len(UYUM)))
+elif DOGRULA:
     GN.append("Doğrulama: tablodaki tüm istatistikler Python'da ve SPSS'te birbirinden bağımsız hesaplanmış, %d/%d değer uyumlu bulunmuştur." % (len(UYUM) - kotu, len(UYUM)))
 else:
     s_ = "Kaynak: sayılar SPSS KM%s çıktısından alınmıştır; belirli zamanlardaki sağkalımın güven aralığı SPSS'in sağkalım ve standart hata değerlerinden hesaplanmıştır." % (' ve COXREG' if COXR else '')
@@ -456,9 +570,10 @@ if kotu == 0:
     io.open(tf, 'w', encoding='utf-8').write(metin)
 elif os.path.exists(tf):
     os.remove(tf)
-sonuc['kip'] = 'dogrula' if DOGRULA else 'spss'
+sonuc['kip'] = 'jamovi' if JAMOVI else ('dogrula' if DOGRULA else 'spss')
+if JAMOVI: sonuc['motor'] = dict(J['motor'], jamovi=motor.surum().get('jamovi'))
 sonuc['python_yedek'] = YEDEK
-sonuc['dogrulama'] = [{'ne': n_, 'python': p_, 'spss': s_, 'durum': d_} for n_, p_, s_, d_ in UYUM]
+sonuc['dogrulama'] = [{'ne': n_, 'python': p_, ('jamovi' if JAMOVI else 'spss'): s_, 'durum': d_} for n_, p_, s_, d_ in UYUM]
 json.dump(sonuc, io.open(os.path.join(out, 'sagkalim.json'), 'w', encoding='utf-8'), ensure_ascii=False, indent=1, default=str)
 if COXR:
     cj = dict(COXR); cj['kip'] = sonuc['kip']; cj['dogrulama'] = [d for d in sonuc['dogrulama'] if not d['ne'].split('.')[0] in [G['etiket'] for G in sonuc['gruplar']]]
@@ -468,10 +583,13 @@ elif os.path.exists(os.path.join(out, 'cox.json')):
 print(metin)
 if DOGRULA:
     for n_, p_, s_, d_ in UYUM:
-        if d_ != 'OK': print('%-10s %-34s py=%s spss=%s' % (d_, n_, p_, s_))
+        if d_ != 'OK': print('%-10s %-34s py=%s ' % (d_, n_, p_) + ('jamovi' if JAMOVI else 'spss') + '=%s' % (s_,))
     print('dogrulama: %d/%d OK' % (len(UYUM) - kotu, len(UYUM)))
 else:
     print('dogrulama: kapali (SPSS degerleri kullanildi; bagimsiz Python kontrolu icin --dogrula)')
     if YEDEK: print('SPSS ciktisinda bulunamayip Python ile doldurulan: ' + ', '.join(YEDEK))
+if JAMOVI and any(u[3] == 'JAMOVI_YOK' for u in UYUM):
+    print('DURDURULDU: jamovi ciktisinda beklenen deger(ler) yok (dogrulama uyumsuzlugu degil, motor sorunu): '
+          + ', '.join(u[0] for u in UYUM if u[3] == 'JAMOVI_YOK')); sys.exit(2)
 if kotu: print('DURDURULDU: uyumsuzluk var, tablo.md yazilmadi')
 sys.exit(1 if kotu else 0)

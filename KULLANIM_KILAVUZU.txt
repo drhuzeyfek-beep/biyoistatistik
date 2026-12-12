@@ -1,0 +1,209 @@
+BİYOİSTATİSTİK EKLENTİSİ - KULLANIM KILAVUZU
+Sürüm 0.13.0
+
+Bu dosya, eklentiyi ilk kez kullanacak araştırmacı için yazıldı. Teknik ayrıntılar
+README.md dosyasında, sürüm değişiklikleri CHANGELOG.md dosyasındadır.
+
+
+1. EKLENTİ NE YAPAR?
+--------------------
+Claude Code içinde çalışan, tıbbi araştırma verisinin analizine yardım eden bir
+beceri paketidir. Excel'deki ham veriden başlayıp şunları üretir:
+
+  - veri kontrolü ve temizliği (her düzeltmeyi siz onaylarsınız)
+  - makaleye hazır tablolar (Word ve Excel)
+  - şekiller (600 dpi PNG/TIFF ve Word)
+  - Bulgular metni, "İstatistiksel analiz" (yöntem) metni
+  - yazdığınız makalenin editör / istatistik hakemi gözüyle değerlendirmesi
+
+Hesapları Claude kendisi yapmaz. Tablolardaki sayılar SPSS ya da jamovi
+çıktısından alınır ve her değer Python'da ayrıca yeniden hesaplanır. Tek bir
+değer bile uyuşmazsa tablo yazılmaz.
+
+
+2. GEREKENLER
+-------------
+  - Windows bilgisayar
+  - Claude Code (masaüstü uygulaması ya da terminal)
+  - Aşağıdakilerden biri:
+      a) IBM SPSS Statistics 25 veya üstü (Python eklentisiyle birlikte).
+         ROC analizi için SPSS 26 veya üstü, sağkalım analizi için
+         SPSS Advanced Statistics modülü gerekir.
+      b) Ücretsiz jamovi (https://www.jamovi.org, 2.7 sürümüyle denendi).
+         SPSS'iniz yoksa bu yeterlidir; akışın tamamı jamovi ile de yürür.
+
+
+3. KURULUM
+----------
+Claude Code'da sırayla şu iki satırı yazın:
+
+  /plugin marketplace add drhuzeyfek-beep/biyoistatistik
+  /plugin install biyoistatistik@biyoistatistik-araclari
+
+jamovi kullanacaksanız ayrıca bir şey yapmanız gerekmez: temizleme adımında
+Claude jamovi'yi bulur ve size sorarak "motoru" kurar. Bu işlem jamovi'nin
+içindeki R ve Python'u kullanıcı klasörünüze kopyalar (yaklaşık 300 MB,
+internet gerekmez).
+
+SPSS bulunamadı uyarısı alırsanız: SPSS farklı bir klasöre kurulmuştur.
+SPSS_PYTHON adlı ortam değişkenine SPSS'in Python3\python.exe yolunu yazın.
+
+
+4. VERİNİZİ HAZIRLAYIN
+----------------------
+  - Veri Excel (.xlsx) dosyası olmalı. CSV ya da .sav dosyanız varsa önce
+    Excel'de .xlsx olarak kaydedin.
+  - İlk satırda değişken adları, altında her satırda bir hasta olsun.
+  - Kimlik bilgilerini (ad, soyad, TC kimlik no, telefon, adres) veriden
+    çıkarın; yerine hasta numarası kullanın.
+  - Verinizi çalıştığınız klasörde bir alt klasöre koyun (ör. veri\).
+
+GİZLİLİK: Analizler bilgisayarınızda çalışır, ama Claude ile yazışma sırasında
+tablolar, özet sayılar ve kontrol adımında sorunlu hücrelerin değerleri
+sohbete girer. Bu yüzden kimlik bilgisi içeren sütunları baştan çıkarın.
+Hasta verisini GitHub ya da bulut klasörüne koymayın.
+
+
+5. ADIM ADIM KULLANIM
+---------------------
+Her şey tek komutla başlar:
+
+  /biyoistatistik:basla
+
+Claude işleyişi anlatır, Excel dosyanızı sorar, daha önce yarım kalmış bir
+çalışma varsa nereden devam edeceğinizi sorar. Sonraki adımlara siz "evet"
+dedikçe geçilir. Sıra şöyledir:
+
+  0) Hipotez (isteğe bağlı)    /biyoistatistik:hipotez
+     Hipoteziniz net değilse çalışmanızın amacını sorar, değişkenlerinize
+     bakarak hipotez ve analiz önerir. Sonuçlara bakmaz (hipotez sonuca göre
+     kurulmasın diye). Onaylanan plan tarihli olarak kaydedilir.
+
+  1) Veri kontrolü             /biyoistatistik:veri-kontrol
+     Excel'i tarar: eksik, uç, hatalı, tutarsız değerleri bulur ve her biri
+     için ne yapılacağını SİZE sorar (tut, eksik say, düzelt, hastayı çıkar).
+     Claude kendi kafasına göre hiçbir değeri değiştirmez.
+
+  2) Temizleme                 /biyoistatistik:veri-temizle
+     Kararlarınızı uygular ve her hücreyi ayrıca denetler.
+     Motor burada seçilir: bilgisayarınızda hem SPSS hem jamovi varsa
+     hangisini kullanmak istediğiniz sorulur (bkz. bölüm 7). Seçim o proje
+     boyunca geçerlidir.
+
+  3) Analizler (planınıza göre istediğiniz kadar):
+     /biyoistatistik:tanimlayici     Tablo 1: örneklemin tanımı, normallik
+     /biyoistatistik:karsilastirma   iki ya da daha çok grup karşılaştırması
+     /biyoistatistik:korelasyon      iki sayısal değişken arasındaki ilişki
+     /biyoistatistik:regresyon       sayısal bir sonucu etkileyen değişkenler
+     /biyoistatistik:lojistik        evet/hayır bir sonucu etkileyen değişkenler
+     /biyoistatistik:eslestirilmis   aynı hastada önce-sonra ya da çok zamanlı
+     /biyoistatistik:roc             tanı testi: AUC, kesim noktası
+     /biyoistatistik:sagkalim        Kaplan-Meier, log-rank, Cox
+
+     Testi Claude değil betik seçer, sabit kurallarla (normallik, varyans
+     eşitliği, beklenen değerler). Hangi testin neden seçildiği tablonun
+     üstündeki notta yazar.
+
+  4) Şekiller                  /biyoistatistik:grafik
+     ROC eğrisi, kutu grafiği, Kaplan-Meier eğrisi, orman grafiği, saçılım,
+     çubuk ve önce-sonra grafikleri. Türkçe ya da İngilizce, gri tonlu
+     seçeneği var. Şekildeki her sayı tabloyla karşılaştırılır.
+
+  5) Metinler
+     /biyoistatistik:tablo-yorumla   tek tablodan Bulgular paragrafı
+     /biyoistatistik:bulgular        seçtiğiniz analizlerden tek Bulgular
+                                     belgesi, tablo numaralarıyla
+     /biyoistatistik:yontem          "İstatistiksel analiz" bölümü
+                                     (Türkçe ve/veya İngilizce)
+
+  6) Makale değerlendirmesi    /biyoistatistik:editor
+     Yazdığınız makaleyi (Word) okur. Bulgular ve Özet'teki sayıları
+     doğrulanmış tablolarla karşılaştırır, Yöntem'de yapılmamış bir analizin
+     anılıp anılmadığına bakar, dil ve tutarlılık sorunlarını listeler.
+     Makaleyi sizin yerinize yeniden yazmaz.
+
+Komutların sonuna bir şey yazmanız gerekmez; eksik bilgiyi Claude sorar.
+İsterseniz düz cümleyle de isteyebilirsiniz: "yaş ve cinsiyeti gruplara göre
+karşılaştıralım" gibi.
+
+
+6. ÇIKTILAR NEREDE?
+-------------------
+Her veri dosyası için ayrı bir klasör açılır:
+
+  analiz\<veri_adı>\sonuc\     AÇACAĞINIZ DOSYALAR BURADA
+  analiz\<veri_adı>\_calisma\  ara dosyalar (dokunmanız gerekmez)
+
+sonuc\ klasöründeki dosyalar numaralıdır:
+  01 orijinal veri          02 temiz veri           03 tanımlayıcı
+  04 karşılaştırma          05 korelasyon           06 regresyon
+  07 lojistik               08 yöntem metni         09 eşleştirilmiş
+  10 ROC                    11 kutu grafiği         12 sağkalım
+  13 Bulgular belgesi
+Her dosyanın ne olduğu aynı klasördeki icerik.txt dosyasında yazar.
+
+Tabloları okurken:
+  - Tablonun ÜSTÜNDEKİ "Araştırmacıya not" size özeldir: test seçiminin
+    gerekçesi, uyarılar, çoklu karşılaştırma (Holm) sonucu. Word/Excel'e
+    aktarılmaz.
+  - Tablonun ALTINDAKİ dipnotlar makaleye girecek kısımdır. p değerinin
+    yanındaki harf hangi testin kullanıldığını gösterir.
+  - Anlamlılık sınırı p<0,05'tir (düzeltilmemiş).
+
+
+7. SPSS Mİ JAMOVİ Mİ?
+---------------------
+İkisi de aynı kurallarla test seçer ve her sayı iki ayrı hesapla denetlenir.
+SPSS daha uzun süredir test edildiği için önerilen seçenektir; jamovi ücretsiz
+ve deneyseldir. Farklar küçüktür, hepsi tablo notunda yazar:
+
+  - Çeyreklikler (Ç1-Ç3) biraz farklı hesaplanır.
+  - Mann-Whitney ve Wilcoxon p değerleri küçük örneklemde farklı kuralla
+    hesaplanır; etki büyüklüğü olarak rank-biserial verilir.
+  - Friedman testi sonrası ikili karşılaştırma jamovi'de Durbin-Conover
+    (Bonferroni düzeltmeli), SPSS'te Dunn yöntemiyle yapılır.
+  - Lojistik regresyonda Hosmer-Lemeshow uyum testi jamovi'de yoktur.
+  - ROC'ta AUC'nin güven aralığı ve p değeri jamovi kipinde yalnız Python ile
+    (DeLong yöntemi) hesaplanır.
+  - Sağkalımda medyanın güven aralığı jamovi'de başka yöntemle
+    (Brookmeyer-Crowley) verilir; üst sınıra ulaşılamamışsa "ulaşılmadı" yazar.
+
+Yöntem metni hangi yazılımın kullanıldığını kendisi yazar.
+
+
+8. BİLMENİZ GEREKENLER
+----------------------
+  - Eklenti yardımcıdır, sorumluluk araştırmacıdadır. Tabloları ve metinleri
+    makaleye koymadan önce okuyun.
+  - Claude klinik yorum yapmaz; Bulgular metni yalnızca sayıları anlatır.
+  - Eklentide henüz olmayanlar: ANCOVA, karma modeller, uyum analizleri
+    (kappa, ICC, Bland-Altman), yarışan riskler, zamana bağlı değişkenli Cox.
+    Hipotez adımında bunlar "eklentide yok" diye belirtilir.
+  - Regresyon ve lojistikte değişkenleri siz seçersiniz; otomatik (adımsal)
+    seçim yapılmaz.
+
+
+9. SIK KARŞILAŞILAN DURUMLAR
+----------------------------
+"UYUMSUZ" / doğrulama kaldı
+  İki hesap bir değerde anlaşamadı; tablo bilerek yazılmadı. Hatalı tablo
+  üretmektense durmak tercih edildi. Durumu sorun bildirimiyle iletin.
+
+"motor sorunu" (çıkış 2)
+  SPSS ya da jamovi komutu çalışmadı ya da beklenen değeri vermedi. SPSS'in
+  açık bir lisans uyarısı olup olmadığına bakın; jamovi'de motoru yeniden
+  kurmayı deneyin.
+
+"jamovi güncellenmiş"
+  jamovi'yi güncellediyseniz motorun da yeniden kurulması gerekir; Claude
+  temizleme adımında bunu söyler ve sorar.
+
+"SPSS Python ya da jamovi motoru bulunamadı"
+  Bölüm 2 ve 3'e bakın.
+
+
+10. SORUN BİLDİRİMİ
+-------------------
+https://github.com/drhuzeyfek-beep/biyoistatistik adresinde "Issues"
+bölümünden yazabilirsiniz. Bildirime hasta verisi EKLEMEYİN; hata mesajını ve
+hangi komutu çalıştırdığınızı yazmanız yeterlidir.

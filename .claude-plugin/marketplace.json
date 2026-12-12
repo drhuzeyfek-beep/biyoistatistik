@@ -9,7 +9,7 @@
       "name": "biyoistatistik",
       "source": "./plugins/biyoistatistik",
       "description": "Hipotez ve analiz planı; SPSS ile doğrulanmış veri kontrolü, temizleme, tanımlayıcı istatistik, grup karşılaştırması, korelasyon, regresyon, lojistik regresyon, eşleştirilmiş / tekrarlı ölçüm testleri, ROC analizi, sağkalım analizi (Kaplan-Meier, log-rank, Cox), makale şekilleri, tablo, Bulgular ve yöntem metni",
-      "version": "0.12.0"
+      "version": "0.13.0"
     }
   ]
 }

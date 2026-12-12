@@ -21,7 +21,8 @@ Argümanlar: $ARGUMENTS (ilk kelime veri adı)
 
 ## Adımlar
 1. Veri adı `<ad>` verilmemişse `${CLAUDE_PROJECT_DIR}/analiz/` altındaki klasörleri listele ve sor. Gerekli dosyalar:
-   - `analiz/<ad>/_calisma/temiz/temiz.sav`: yoksa önce `/biyoistatistik:veri-temizle`. Bunu söyle ve dur.
+   - `analiz/<ad>/_calisma/temiz/temiz.sav` (SPSS) ya da `temiz.csv` (jamovi motoru): hangisi varsa komutta o yazılır. İkisi de yoksa önce `/biyoistatistik:veri-temizle` çalıştırılmalı. Bunu söyle ve dur.
+   - jamovi motorunda değerler jamovi'den (jmv ttestPS, anovaRM, anovaRMNP; kategorikte R) alınır ve her zaman Python'la doğrulanır (`--dogrula` gerekmez). Test seçimi aynıdır. Farklar (tablo notunda yazar): çeyreklik R type 7; Wilcoxon p jamovi kuralıyla (sıfır ya da eşit fark yoksa ve n<50 ise kesin); Wilcoxon etkisi r_rb (sıra-çift serisel korelasyon), Hedges g yok; Friedman sonrası ikili karşılaştırma Durbin-Conover (Bonferroni düzeltmeli; Dunn'dan daha çok çifti anlamlı bulabilir); Cochran Q sonrası ikili karşılaştırma kesin McNemar (Bonferroni).
    - `analiz/<ad>/_calisma/kontrol/plan.json`: yoksa önce `/biyoistatistik:veri-kontrol`. Bunu söyle ve dur.
 2. Veri biçimini belirle:
    - `plan.json` içinde `zaman_sutunu` doluysa veri uzun biçimdedir (her hasta-zaman bir satır). Zaman değişkeni odur.
@@ -33,11 +34,11 @@ Argümanlar: $ARGUMENTS (ilk kelime veri adı)
 4. Çıktı klasörü: `analiz/<ad>/_calisma/eslestirilmis/<klasör>`. Klasör adı kısa ve açıklayıcı olsun (ör. `bas_6ay`, `uc_vizit`); aynı klasör varsa üzerine yazılacağını söyle.
    - Geniş biçim:
      ```bash
-     "${CLAUDE_PLUGIN_ROOT}/ortak/spss_py.sh" "${CLAUDE_PLUGIN_ROOT}/ortak/eslestirilmis.py" "${CLAUDE_PROJECT_DIR}/analiz/<ad>/_calisma/temiz/temiz.sav" "${CLAUDE_PROJECT_DIR}/analiz/<ad>/_calisma/kontrol/plan.json" "<cikti klasoru>" --olcumler "<a_0:a_6,b_0:b_6>" --zamanlar "<Zaman 1,Zaman 2>"
+     "${CLAUDE_PLUGIN_ROOT}/ortak/spss_py.sh" "${CLAUDE_PLUGIN_ROOT}/ortak/eslestirilmis.py" "${CLAUDE_PROJECT_DIR}/analiz/<ad>/_calisma/temiz/temiz.sav|temiz.csv" "${CLAUDE_PROJECT_DIR}/analiz/<ad>/_calisma/kontrol/plan.json" "<cikti klasoru>" --olcumler "<a_0:a_6,b_0:b_6>" --zamanlar "<Zaman 1,Zaman 2>"
      ```
    - Uzun biçim:
      ```bash
-     "${CLAUDE_PLUGIN_ROOT}/ortak/spss_py.sh" "${CLAUDE_PLUGIN_ROOT}/ortak/eslestirilmis.py" "${CLAUDE_PROJECT_DIR}/analiz/<ad>/_calisma/temiz/temiz.sav" "${CLAUDE_PROJECT_DIR}/analiz/<ad>/_calisma/kontrol/plan.json" "<cikti klasoru>" --uzun <zaman_degiskeni> --degiskenler <a,b> --zamanlar "<etiket 1,etiket 2,...>"
+     "${CLAUDE_PLUGIN_ROOT}/ortak/spss_py.sh" "${CLAUDE_PLUGIN_ROOT}/ortak/eslestirilmis.py" "${CLAUDE_PROJECT_DIR}/analiz/<ad>/_calisma/temiz/temiz.sav|temiz.csv" "${CLAUDE_PROJECT_DIR}/analiz/<ad>/_calisma/kontrol/plan.json" "<cikti klasoru>" --uzun <zaman_degiskeni> --degiskenler <a,b> --zamanlar "<etiket 1,etiket 2,...>"
      ```
      Betik `zaman sirasi (arastirmaci): ...` satırını yazar; bunu araştırmacıya göster.
    - Çıkış `0`: Adım 5.

@@ -10,6 +10,7 @@ Cikis kodlari: 0 tamam, 1 dogrulama basarisiz (yalniz --dogrula; tablo.md yazilm
 import sys, os, json, math, argparse
 import xml.etree.ElementTree as ET
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import motor
 from istat import t_p2, f_p
 
 ap = argparse.ArgumentParser()
@@ -22,16 +23,24 @@ ap.add_argument('--dogrula', action='store_true', help='her sayiyi Python ile ba
 a = ap.parse_args()
 DOGRULA = a.dogrula
 import locale
-# Turkce Windows yerel ayar adi (0xfc) SPSS'in GetCLocale cagrisini bozar; diger betiklerle ayni onyukleme.
-locale.setlocale(locale.LC_ALL, 'English_United States.1252')
-try:
-    import spss
-except Exception as e:
-    print('SPSS Python modulu yuklenemedi:', e); sys.exit(3)
-try:
-    spss.Submit("SET LOCALE='English_United States.1252'.")
-except Exception as e:
-    print('locale bootstrap:', e)
+JAMOVI = motor.jamovi_mi(a.veri)
+if JAMOVI:
+    DOGRULA = True  # jamovi kipinde her deger her zaman Python'la karsilastirilir
+    try:
+        sys.stdout.reconfigure(encoding='utf-8')  # tablo Unicode isaretler (beta, ki-kare) icerir
+    except Exception:
+        pass
+else:
+    # Turkce Windows yerel ayar adi (0xfc) SPSS'in GetCLocale cagrisini bozar; diger betiklerle ayni onyukleme.
+    locale.setlocale(locale.LC_ALL, 'English_United States.1252')
+    try:
+        import spss
+    except Exception as e:
+        print('SPSS Python modulu yuklenemedi:', e); sys.exit(3)
+    try:
+        spss.Submit("SET LOCALE='English_United States.1252'.")
+    except Exception as e:
+        print('locale bootstrap:', e)
 
 def q(s): return "'" + str(s).replace("'", "''") + "'"
 out = os.path.abspath(a.cikti)
@@ -39,12 +48,20 @@ TF = os.path.join(out, 'tablo.md')
 # Onceki calismadan kalan tablo, bu calisma durursa guncelmis gibi okunmasin.
 if os.path.exists(TF): os.remove(TF)
 plan = json.load(open(a.plan, encoding='utf-8'))
-spss.Submit(['SET PRINTBACK=OFF OLANG=ENGLISH DECIMAL=DOT TVARS=NAMES TNUMBERS=VALUES.',
-             'GET FILE=%s.' % q(os.path.abspath(a.veri).replace(os.sep, '/'))])
-# Konsolu sade tut: tablolar ekrana basilmaz (OXML/SPV dosyalarina yazilmaya devam eder).
-if os.environ.get('BIYO_AYRINTI') != '1':
-    spss.SetOutput('OFF')  # ayrinti icin BIYO_AYRINTI=1
-ADLAR = [spss.GetVariableName(i) for i in range(spss.GetVariableCount())]
+if JAMOVI:
+    try:
+        KOLV, META = motor.veri_oku(a.veri)
+    except motor.MotorHatasi as e:
+        print('DURDURULDU: ' + str(e)); sys.exit(2)
+    TIP = {x['ad']: x.get('tip') for x in META.get('degiskenler', [])}
+    ADLAR = list(KOLV)
+else:
+    spss.Submit(['SET PRINTBACK=OFF OLANG=ENGLISH DECIMAL=DOT TVARS=NAMES TNUMBERS=VALUES.',
+                 'GET FILE=%s.' % q(os.path.abspath(a.veri).replace(os.sep, '/'))])
+    # Konsolu sade tut: tablolar ekrana basilmaz (OXML/SPV dosyalarina yazilmaya devam eder).
+    if os.environ.get('BIYO_AYRINTI') != '1':
+        spss.SetOutput('OFF')  # ayrinti icin BIYO_AYRINTI=1
+    ADLAR = [spss.GetVariableName(i) for i in range(spss.GetVariableCount())]
 PD = {d['spss_ad']: d for d in plan['degiskenler']}
 Y = a.bagimli
 X = [v.strip() for v in a.bagimsiz.split(',') if v.strip()]
@@ -59,24 +76,35 @@ if PD.get(Y, {}).get('tip') != 'sayisal':
     print('DURDURULDU: bagimli degisken %s planda sayisal degil' % Y); sys.exit(2)
 if not X:
     print('DURDURULDU: bagimsiz degisken yok'); sys.exit(2)
-METIN = [v for v in [Y] + X if spss.GetVariableType(ADLAR.index(v)) != 0]
+METIN = [v for v in [Y] + X if (TIP.get(v) not in ('sayisal', 'kategorik') if JAMOVI else spss.GetVariableType(ADLAR.index(v)) != 0)]
 if METIN:
     print('DURDURULDU: metin (string) degisken(ler): %s. /biyoistatistik:veri-temizle yeniden calistirilmali.' % ', '.join(METIN)); sys.exit(2)
 KAT = [v for v in X if PD.get(v, {}).get('tip') == 'kategorik']
 
-vlab = {v: spss.GetVariableLabel(ADLAR.index(v)) for v in [Y] + X}
+if JAMOVI:
+    vlab = {v: PD.get(v, {}).get('baslik') for v in [Y] + X}  # SPSS kipinde degisken etiketi plandaki basliktir
+else:
+    vlab = {v: spss.GetVariableLabel(ADLAR.index(v)) for v in [Y] + X}
 def et(v): return PD.get(v, {}).get('etiket') or vlab.get(v) or v
-vetk = {}
-try:
-    import spssaux
-    vd = spssaux.VariableDict()
-    for v in KAT: vetk[v] = {float(k): s for k, s in vd[v].ValueLabels.items()}
-except Exception as e:
-    print('deger etiketleri okunamadi:', e)
+if JAMOVI:
+    ETJ = motor.etiketler(META)
+    vetk = {v: ETJ.get(v, {}) for v in KAT}
+else:
+    vetk = {}
+    try:
+        import spssaux
+        vd = spssaux.VariableDict()
+        for v in KAT: vetk[v] = {float(k): s for k, s in vd[v].ValueLabels.items()}
+    except Exception as e:
+        print('deger etiketleri okunamadi:', e)
 def vet(v, c): return vetk.get(v, {}).get(float(c), '%g' % c)
 
-cur = spss.Cursor([ADLAR.index(v) for v in [Y] + X], accessType='r'); rows = cur.fetchall(); cur.close()
-kol = {v: [r[i] for r in rows] for i, v in enumerate([Y] + X)}
+if JAMOVI:
+    kol = {v: list(KOLV[v]) for v in [Y] + X}
+    rows = list(range(len(kol[Y])))
+else:
+    cur = spss.Cursor([ADLAR.index(v) for v in [Y] + X], accessType='r'); rows = cur.fetchall(); cur.close()
+    kol = {v: [r[i] for r in rows] for i, v in enumerate([Y] + X)}
 
 # ---------------- liste bazli silme ve kukla kodlama ----------------
 IX = [i for i in range(len(rows)) if all(kol[v][i] is not None for v in [Y] + X)]
@@ -158,8 +186,35 @@ DW = sum((art[t] - art[t - 1]) ** 2 for t in range(1, N)) / SSE if SSE > 0 else 
 
 # ---------------- SPSS calistirma ve OXML ----------------
 os.makedirs(out, exist_ok=True)
-import spv
-SPV = spv.baslat(out)
+if JAMOVI:
+    try:
+        J, _ = motor.r_calistir('reg', {'veri': os.path.abspath(a.veri), 'meta': os.path.join(os.path.dirname(os.path.abspath(a.veri)), motor.META),
+                                        'y': Y, 'kolonlar': [{'ad': ad_, 'kaynak': s_, 'kod': c_} for ad_, s_, c_ in KOL]},
+                                os.path.join(out, '_motor'), 'reg')
+    except motor.MotorHatasi as e:
+        print('DURDURULDU: ' + str(e)); sys.exit(2)
+    if 'hata' in J:
+        print('DURDURULDU: jamovi regresyonu calistiramadi: ' + J['hata']); sys.exit(2)
+    print('motor: jamovi %s (jmv %s, R %s)' % (motor.surum().get('jamovi'), J['motor']['jmv'], J['motor']['R']))
+    def jsay(x):
+        if isinstance(x, bool) or not isinstance(x, (int, float)): return None
+        return None if math.isnan(x) or math.isinf(x) else float(x)
+    # SPSS tablo/etiket anahtarlari jamovi degerlerine eslenir; asagidaki kontrol satirlari iki motorda aynidir
+    JB = {('Model Summary', 'R Square'): J['model'].get('r2'), ('Model Summary', 'Adjusted R Square'): J['model'].get('r2Adj'),
+          ('Model Summary', 'Durbin-Watson'): J.get('dw'), ('ANOVA', 'Regression', 'F'): J['model'].get('f'),
+          ('ANOVA', 'Regression', 'Sig.'): J['model'].get('p'),
+          ('Tests of Normality', 'Shapiro-Wilk', 'Statistic'): (J.get('sw') or {}).get('s[sw]'),
+          ('Tests of Normality', 'Shapiro-Wilk', 'Sig.'): (J.get('sw') or {}).get('p[sw]')}
+    for K_ in J['katsayilar']:
+        ad_ = '(Constant)' if K_['terim'] == 'Intercept' else K_['terim']
+        for an, sk in (('B', 'B'), ('SE', 'Std. Error'), ('beta', 'Beta'), ('t', 't'), ('p', 'Sig.'), ('alt', 'Lower Bound'), ('ust', 'Upper Bound')):
+            JB[('Coefficients', ad_, sk)] = K_.get(an)
+        if ad_ in (J.get('vif') or {}): JB[('Coefficients', ad_, 'VIF')] = J['vif'][ad_]
+    def bul_j(H, st, *anahtar): return jsay(JB.get((st,) + anahtar))
+    Hr = He = None
+else:
+    import spv
+    SPV = spv.baslat(out)
 NS = '{http://www.ibm.com/software/analytics/spss/xml/oms}'
 def calistir(ad, komutlar):
     f = os.path.join(out, ad + '.xml').replace(os.sep, '/')
@@ -180,6 +235,7 @@ def bul(H, st, *anahtar):
     for c, s, yol, v in H:
         if s == st and all(x in yol for x in anahtar): return v
     return None
+if JAMOVI: bul = bul_j
 UYUM = []
 YEDEK = []  # varsayilan kipte SPSS ciktisinda bulunamayip Python'dan alinan degerler
 def kontrol(ad, py, sp, tol, goreli=True):
@@ -189,22 +245,23 @@ def kontrol(ad, py, sp, tol, goreli=True):
         if sp is None and py is not None: YEDEK.append(ad)
         return py if sp is None else sp
     if sp is None:
-        UYUM.append((ad, py, None, 'SPSS_YOK')); return py
+        UYUM.append((ad, py, None, 'JAMOVI_YOK' if JAMOVI else 'SPSS_YOK')); return py
     if py is None:
         UYUM.append((ad, None, sp, 'PY_YOK')); return sp
     lim = tol * max(1.0, abs(sp)) if goreli else tol
     UYUM.append((ad, py, sp, 'OK' if abs(py - sp) <= lim else 'UYUMSUZ')); return sp
 
-kom = []
-for ad, s, c in KOL:
+if not JAMOVI:
+  kom = []
+  for ad, s, c in KOL:
     if c is not None: kom.append('COMPUTE %s = (%s = %r).' % (ad, s, float(c)))
-kom.append('EXECUTE.')
-spss.Submit(kom)
-XN = [x[0] for x in KOL]
-Hr = calistir('regresyon', ['REGRESSION /MISSING LISTWISE /STATISTICS COEFF OUTS CI(95) R ANOVA COLLIN TOL',
+  kom.append('EXECUTE.')
+  spss.Submit(kom)
+  XN = [x[0] for x in KOL]
+  Hr = calistir('regresyon', ['REGRESSION /MISSING LISTWISE /STATISTICS COEFF OUTS CI(95) R ANOVA COLLIN TOL',
     ' /CRITERIA=PIN(.05) POUT(.10) TOLERANCE(.0001) /NOORIGIN /DEPENDENT %s /METHOD=ENTER %s' % (Y, ' '.join(XN)),
     ' /RESIDUALS DURBIN /SAVE RESID(rg_art).'])
-He = calistir('artik_normallik', ['EXAMINE VARIABLES=rg_art /PLOT NPPLOT /STATISTICS NONE /MISSING LISTWISE /NOTOTAL.'])
+  He = calistir('artik_normallik', ['EXAMINE VARIABLES=rg_art /PLOT NPPLOT /STATISTICS NONE /MISSING LISTWISE /NOTOTAL.'])
 SP = 'Coefficients'
 B0 = kontrol('sabit.B', B0, bul(Hr, SP, '(Constant)', 'B'), 5e-4)
 SE0 = kontrol('sabit.SE', SE0, bul(Hr, SP, '(Constant)', 'Std. Error'), 5e-4)
@@ -229,7 +286,15 @@ F = kontrol('F', F, bul(Hr, 'ANOVA', 'Regression', 'F'), 5e-4)
 pF = kontrol('F.p', f_p(F, dfr, dfe), bul(Hr, 'ANOVA', 'Regression', 'Sig.'), 1e-4, False)
 swW = bul(He, 'Tests of Normality', 'Shapiro-Wilk', 'Statistic')
 swp = bul(He, 'Tests of Normality', 'Shapiro-Wilk', 'Sig.')
+if JAMOVI:
+    from normallik import shapiro
+    sw_ = shapiro(art) if len(art) >= 3 else None
+    swW = kontrol('artik_SW.W', sw_ and sw_[0], swW, 5e-4, False)
+    swp = kontrol('artik_SW.p', sw_ and sw_[1], swp, 1e-3, False)
 kotu = sum(1 for x in UYUM if x[3] != 'OK')
+if JAMOVI and any(x[3] == 'JAMOVI_YOK' for x in UYUM):
+    print('DURDURULDU: jamovi ciktisinda beklenen deger(ler) yok (dogrulama uyumsuzlugu degil, motor sorunu): ' +
+          ', '.join(x[0] for x in UYUM if x[3] == 'JAMOVI_YOK')); sys.exit(2)
 
 # ---------------- rapor ----------------
 def f3(x):
@@ -255,9 +320,10 @@ L += ['', 'Model: R²=%s, düzeltilmiş R²=%s, F(%d, %d)=%.2f, %s, n=%d' % (f3(
 if KAT: L.append('Kategorik değişkenler referans düzeye (ref) göre kukla değişkenlerle kodlanmıştır.')
 L.append('Tüm değişkenleri dolu olgular analize alınmıştır (liste bazlı silme).')
 if DOGRULA:
-    L.append("Doğrulama: tablodaki tüm istatistikler Python'da ve SPSS'te birbirinden bağımsız hesaplanmış, %d/%d değer uyumlu bulunmuştur."
+    L.append("Doğrulama: tablodaki tüm istatistikler Python'da ve " + ("jamovi'de" if JAMOVI else "SPSS'te") + " birbirinden bağımsız hesaplanmış, %d/%d değer uyumlu bulunmuştur."
              % (len(UYUM) - kotu, len(UYUM)))
 NOT = []
+if JAMOVI: NOT.append('Analizler jamovi %s ile yapılmıştır (jmv %s, R %s).' % (motor.surum().get('jamovi'), J['motor']['jmv'], J['motor']['R']))
 if dislanan: NOT.append('%d olgu eksik veri nedeniyle dışlandı (toplam %d).' % (dislanan, len(rows)))
 if swW is not None and swp is not None:
     NOT.append('Artıkların normalliği: Shapiro-Wilk W=%.3f, %s%s.' % (swW, fpn(swp), ' — normallik varsayımı sağlanmıyor olabilir' if swp < 0.05 else ''))
@@ -272,12 +338,13 @@ if not kotu:
 json.dump({'bagimli': Y, 'bagimsiz': X, 'n': N, 'dislanan': dislanan, 'sabit': {'B': B0, 'SE': SE0, 't': t0, 'p': p0},
            'katsayilar': KAYIT, 'R2': R2, 'R2_duz': R2a, 'F': F, 'df': [dfr, dfe], 'F_p': pF, 'DW': DW,
            'artik_SW': {'W': swW, 'p': swp}, 'referans': {v: REF[v] for v in REF},
-           'kip': 'dogrula' if DOGRULA else 'spss', 'python_yedek': YEDEK,
-           'uyum': [{'ad': x[0], 'python': x[1], 'spss': x[2], 'durum': x[3]} for x in UYUM]},
+           'kip': 'jamovi' if JAMOVI else ('dogrula' if DOGRULA else 'spss'), 'python_yedek': YEDEK,
+           **({'motor': dict(J['motor'], jamovi=motor.surum().get('jamovi'))} if JAMOVI else {}),
+           'uyum': [{'ad': x[0], 'python': x[1], ('jamovi' if JAMOVI else 'spss'): x[2], 'durum': x[3]} for x in UYUM]},
           open(os.path.join(out, 'regresyon.json'), 'w', encoding='utf-8'), ensure_ascii=False, indent=1)
 if DOGRULA:
     for x in UYUM:
-        if x[3] != 'OK': print('  %s: python=%r spss=%r %s' % x)
+        if x[3] != 'OK': print(('  %s: python=%r ' + ('jamovi' if JAMOVI else 'spss') + '=%r %s') % x)
     print('dogrulama: %d/%d OK' % (len(UYUM) - kotu, len(UYUM)))
 else:
     print('dogrulama: kapali (SPSS degerleri kullanildi; bagimsiz Python kontrolu icin --dogrula)')

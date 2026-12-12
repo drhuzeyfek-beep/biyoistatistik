@@ -20,14 +20,15 @@ Argümanlar: $ARGUMENTS (ilk kelime veri adı, ikinci kelime varsa grup değişk
 
 ## Adımlar
 1. Veri adı `<ad>` verilmemişse `${CLAUDE_PROJECT_DIR}/analiz/` altındaki klasörleri listele ve sor. Gerekli dosyalar:
-   - `analiz/<ad>/_calisma/temiz/temiz.sav`: yoksa önce `/biyoistatistik:veri-temizle` çalıştırılmalı. Bunu söyle ve dur.
+   - `analiz/<ad>/_calisma/temiz/temiz.sav` (SPSS) ya da `temiz.csv` (jamovi motoru): hangisi varsa komutta o yazılır. İkisi de yoksa önce `/biyoistatistik:veri-temizle` çalıştırılmalı. Bunu söyle ve dur.
+   - jamovi motorunda değerler jamovi'den alınır ve her zaman Python'la doğrulanır (`--dogrula` gerekmez). Çeyreklikler jamovi tanımıyla (R type 7); normallik tablosunda yalnızca Shapiro-Wilk vardır (jamovi Kolmogorov-Smirnov vermez). `temizle.sps` / `tanimlayici.sps` yazılmaz.
    - `analiz/<ad>/_calisma/kontrol/plan.json`: yoksa önce `/biyoistatistik:veri-kontrol` çalıştırılmalı. Bunu söyle ve dur.
 2. Grup değişkeni:
    - Verildiyse `plan.json` içinde `tip` alanı `kategorik` olmalı. Değilse betik zaten durur.
    - Verilmediyse `plan.json` içindeki kategorik değişkenleri (`spss_ad` ve `baslik`) listele. Hangisine göre gruplanacağını ya da yalnızca toplam tablo isteyip istemediğini sor. Tahminle grup seçme.
 3. Çıktı klasörü: grup varsa `analiz/<ad>/_calisma/tanimlayici/<grup>`, yoksa `analiz/<ad>/_calisma/tanimlayici/toplam`. Çalıştır:
    ```bash
-   "${CLAUDE_PLUGIN_ROOT}/ortak/spss_py.sh" "${CLAUDE_PLUGIN_ROOT}/ortak/tanimlayici.py" "${CLAUDE_PROJECT_DIR}/analiz/<ad>/_calisma/temiz/temiz.sav" "${CLAUDE_PROJECT_DIR}/analiz/<ad>/_calisma/kontrol/plan.json" "<cikti klasoru>" [grup]
+   "${CLAUDE_PLUGIN_ROOT}/ortak/spss_py.sh" "${CLAUDE_PLUGIN_ROOT}/ortak/tanimlayici.py" "${CLAUDE_PROJECT_DIR}/analiz/<ad>/_calisma/temiz/temiz.sav|temiz.csv" "${CLAUDE_PROJECT_DIR}/analiz/<ad>/_calisma/kontrol/plan.json" "<cikti klasoru>" [grup]
    ```
 4. Çıkış koduna göre:
    - `0`: Başarılı. Adım 5'e geç.

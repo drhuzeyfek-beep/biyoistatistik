@@ -22,7 +22,8 @@ Argümanlar: $ARGUMENTS (ilk kelime veri adı, ikinci kelime bağımlı değişk
 
 ## Adımlar
 1. Veri adı `<ad>` verilmemişse `${CLAUDE_PROJECT_DIR}/analiz/` altındaki klasörleri listele ve sor. Gerekli dosyalar:
-   - `analiz/<ad>/_calisma/temiz/temiz.sav`: yoksa önce `/biyoistatistik:veri-temizle` çalıştırılmalı. Bunu söyle ve dur.
+   - `analiz/<ad>/_calisma/temiz/temiz.sav` (SPSS) ya da `temiz.csv` (jamovi motoru): hangisi varsa komutta o yazılır. İkisi de yoksa önce `/biyoistatistik:veri-temizle` çalıştırılmalı. Bunu söyle ve dur.
+   - jamovi motorunda değerler jamovi'den (jmv linReg) alınır ve her zaman Python'la doğrulanır (`--dogrula` gerekmez); tablo SPSS kipiyle aynıdır.
    - `analiz/<ad>/_calisma/kontrol/plan.json`: yoksa önce `/biyoistatistik:veri-kontrol` çalıştırılmalı. Bunu söyle ve dur.
 2. Değişkenler:
    - Bağımlı değişken `plan.json` içinde `tip: sayisal` olmalı; değilse bunu söyle ve sor (ikili sonuç için doğrusal regresyon uygun değildir; `/biyoistatistik:lojistik` kullanılır).
@@ -30,7 +31,7 @@ Argümanlar: $ARGUMENTS (ilk kelime veri adı, ikinci kelime bağımlı değişk
    - Kategorik açıklayıcıların referans düzeyi en küçük koddur; kullanıcıya bunu bildir.
 3. Çıktı klasörü: `analiz/<ad>/_calisma/regresyon/<bagimli>__<x1_x2_...>` (değişken adları alt çizgiyle). Çalıştır:
    ```bash
-   "${CLAUDE_PLUGIN_ROOT}/ortak/spss_py.sh" "${CLAUDE_PLUGIN_ROOT}/ortak/regresyon.py" --veri "${CLAUDE_PROJECT_DIR}/analiz/<ad>/_calisma/temiz/temiz.sav" --plan "${CLAUDE_PROJECT_DIR}/analiz/<ad>/_calisma/kontrol/plan.json" --cikti "<cikti klasoru>" --bagimli <Y> --bagimsiz <x1,x2,...>
+   "${CLAUDE_PLUGIN_ROOT}/ortak/spss_py.sh" "${CLAUDE_PLUGIN_ROOT}/ortak/regresyon.py" --veri "${CLAUDE_PROJECT_DIR}/analiz/<ad>/_calisma/temiz/temiz.sav|temiz.csv" --plan "${CLAUDE_PROJECT_DIR}/analiz/<ad>/_calisma/kontrol/plan.json" --cikti "<cikti klasoru>" --bagimli <Y> --bagimsiz <x1,x2,...>
    ```
    Kullanıcı doğrulama istediyse komutun sonuna `--dogrula` ekle.
    - Çıkış `0`: Adım 4'e geç.

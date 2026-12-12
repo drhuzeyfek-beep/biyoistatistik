@@ -4,6 +4,8 @@
 *.py text eol=lf
 *.md text eol=lf
 *.json text eol=lf
+# Kullanim kilavuzu Not Defteri'nde acilir: Windows satir sonu
+*.txt text eol=crlf
 
 # Test referanslari: bayt bayt korunur (kararlar.csv cp1254 + CRLF olarak uretiliyor)
 *.csv -text

@@ -101,3 +101,11 @@ def pct(x, p):  # SPSS HAVERAGE (EXAMINE varsayilani, Definition 1). x SIRALI ol
     if n == 0 or j >= n: return None
     if j < 1: return x[0]
     return (1 - g) * x[j - 1] + g * x[j]
+
+
+def pct7(s, q):
+    """R quantile type 7 (jamovi'nin varsayilani): h = (n-1)q, dogrusal interpolasyon. s sirali olmali."""
+    if not s:
+        return None
+    h = (len(s) - 1) * q; i = int(math.floor(h))
+    return s[i] if i + 1 >= len(s) else s[i] + (h - i) * (s[i + 1] - s[i])

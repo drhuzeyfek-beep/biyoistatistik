@@ -17,6 +17,7 @@
 import sys, os, io, json, math, locale, argparse, itertools
 import xml.etree.ElementTree as ET
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import motor
 from istat import holm
 from roc_istat import auc_delong, delong_fark, youden, youden_sec, kestirim, dortlu, egri
 ESIK_GRUP = 10  # pozitif ya da negatif grupta bundan az hasta varsa uyari
@@ -28,6 +29,10 @@ ap.add_argument('--pozitif'); ap.add_argument('--dogrula', action='store_true')
 A = ap.parse_args()
 DOGRULA = A.dogrula
 sav, out = os.path.abspath(A.sav), os.path.abspath(A.cikti)
+JAMOVI = motor.jamovi_mi(sav)
+if JAMOVI:
+    DOGRULA = True  # jamovi kipinde her deger her zaman Python'la karsilastirilir
+    sys.stdout.reconfigure(encoding='utf-8')
 plan = json.load(io.open(A.plan, encoding='utf-8'))
 PD = {d['spss_ad']: d for d in plan['degiskenler']}
 
@@ -46,39 +51,50 @@ for parca in [x.strip() for x in A.belirtecler.split(',') if x.strip()]:
 if not BEL: dur('--belirtecler bos')
 if len(set(b[0] for b in BEL)) != len(BEL): dur('ayni belirtec birden fazla verilmis')
 
-locale.setlocale(locale.LC_ALL, 'English_United States.1252')
-import spss
-try:
-    spss.Submit("SET LOCALE='English_United States.1252'.")
-except Exception as e:
-    print('locale bootstrap:', e)
+if not JAMOVI:
+    locale.setlocale(locale.LC_ALL, 'English_United States.1252')
+    import spss
+    try:
+        spss.Submit("SET LOCALE='English_United States.1252'.")
+    except Exception as e:
+        print('locale bootstrap:', e)
 
 
 def q(s):
     return "'" + str(s).replace("'", "''") + "'"
 
 
-spss.Submit('SET OLANG=ENGLISH DECIMAL=DOT TVARS=NAMES TNUMBERS=VALUES.\nGET FILE=%s.' % q(sav.replace(os.sep, '/')))
-if os.environ.get('BIYO_AYRINTI') != '1':
-    spss.SetOutput('OFF')
-ADLAR = [spss.GetVariableName(i) for i in range(spss.GetVariableCount())]
-etiket = {}
-try:
-    import spssaux
-    vd = spssaux.VariableDict()
-    for v in ADLAR:
-        try:
-            etiket[v] = {float(k_): s for k_, s in vd[v].ValueLabels.items()}
-        except Exception:
-            etiket[v] = {}
-except Exception as e:
-    print('deger etiketleri okunamadi:', e)
+if JAMOVI:
+    try:
+        KOLV, META = motor.veri_oku(sav)
+    except motor.MotorHatasi as e:
+        dur(str(e))
+    ADLAR = list(KOLV)
+    TIPM = {x['ad']: x.get('tip') for x in META.get('degiskenler', [])}
+    _et = motor.etiketler(META)
+    etiket = {v: _et.get(v, {}) for v in ADLAR}
+else:
+    spss.Submit('SET OLANG=ENGLISH DECIMAL=DOT TVARS=NAMES TNUMBERS=VALUES.\nGET FILE=%s.' % q(sav.replace(os.sep, '/')))
+    if os.environ.get('BIYO_AYRINTI') != '1':
+        spss.SetOutput('OFF')
+    ADLAR = [spss.GetVariableName(i) for i in range(spss.GetVariableCount())]
+    etiket = {}
+    try:
+        import spssaux
+        vd = spssaux.VariableDict()
+        for v in ADLAR:
+            try:
+                etiket[v] = {float(k_): s for k_, s in vd[v].ValueLabels.items()}
+            except Exception:
+                etiket[v] = {}
+    except Exception as e:
+        print('deger etiketleri okunamadi:', e)
 
 
 def plan_tip(v):
     if v not in PD: dur('%s plan.json icinde yok' % v)
-    if v not in ADLAR: dur('%s veri dosyasinda (temiz.sav) yok' % v)
-    if spss.GetVariableType(ADLAR.index(v)) != 0:
+    if v not in ADLAR: dur('%s veri dosyasinda (%s) yok' % (v, os.path.basename(sav)))
+    if (TIPM.get(v) not in ('sayisal', 'kategorik')) if JAMOVI else spss.GetVariableType(ADLAR.index(v)) != 0:
         dur('%s metin (string) olarak kayitli; betik sayi kodlu degisken bekler. /biyoistatistik:veri-temizle yeniden calistirilmali.' % v)
     return PD[v]['tip']
 
@@ -90,9 +106,12 @@ for b in BEL:
     if plan_tip(b[0]) != 'sayisal': dur('belirtec %s plan.json icinde sayisal olmali (tip: %s)' % (b[0], PD[b[0]]['tip']))
 tum = [DV] + [b[0] for b in BEL]
 CAKISAN = [v for v in ADLAR if v.upper() in set(['K%d' % k for k in range(1, len(BEL) + 1)] + ['KOPYA_%d' % k for k in range(1, len(BEL) + 1)])]
-if CAKISAN:
+if CAKISAN and not JAMOVI:  # jamovi kipinde calisma degiskeni olusturulmaz
     dur('veride betigin calisma degiskenleriyle ayni adli degisken var (%s); bu degiskenin adi veri-temizle oncesinde degistirilmeli.' % ', '.join(CAKISAN))
-cur = spss.Cursor([ADLAR.index(v) for v in tum], accessType='r'); rows = cur.fetchall(); cur.close()
+if JAMOVI:
+    rows = list(zip(*[KOLV[v] for v in tum]))
+else:
+    cur = spss.Cursor([ADLAR.index(v) for v in tum], accessType='r'); rows = cur.fetchall(); cur.close()
 kodlar = sorted(set(r[0] for r in rows if r[0] is not None))
 dlab = etiket.get(DV, {})
 def dad(c): return str(dlab.get(float(c), '%g' % c)).strip()
@@ -110,8 +129,24 @@ DBAS = PD[DV].get('baslik') or DV
 
 # ---------------- SPSS ----------------
 os.makedirs(out, exist_ok=True)
-import spv
-SPV = spv.baslat(out)
+
+
+def jsay(x):
+    if isinstance(x, bool) or not isinstance(x, (int, float)): return None
+    return None if math.isnan(x) or math.isinf(x) else float(x)
+
+
+if JAMOVI:
+    try:
+        J, _ = motor.r_calistir('roc', {'veri': sav, 'meta': os.path.join(os.path.dirname(sav), motor.META), 'durum': DV,
+                                        'poz': POZ, 'neg': NEG, 'belirtecler': [{'ad': b[0], 'kucuk': b[1]} for b in BEL],
+                                        'ortak': False}, os.path.join(out, '_motor'), 'roc')
+    except motor.MotorHatasi as e:
+        dur(str(e))
+    print('motor: jamovi %s (R %s, ROCR %s)' % (motor.surum().get('jamovi'), J['motor']['R'], J['motor']['ROCR']))
+else:
+    import spv
+    SPV = spv.baslat(out)
 NS = '{http://www.ibm.com/software/analytics/spss/xml/oms}'
 
 
@@ -183,7 +218,7 @@ def kontrol(ne, py, sp, tol=None):
     if py is None or (isinstance(py, float) and py != py):
         UYUM.append((ne, py, sp, 'OK' if sp is None else 'UYUMSUZ')); return sp
     if sp is None:
-        UYUM.append((ne, py, None, 'SPSS_YOK')); return py
+        UYUM.append((ne, py, None, 'JAMOVI_YOK' if JAMOVI else 'SPSS_YOK')); return py
     t = tol if tol is not None else max(5e-4, 1e-3 * abs(sp))
     UYUM.append((ne, py, sp, 'OK' if abs(py - sp) <= t else 'UYUMSUZ'))
     return sp
@@ -207,45 +242,73 @@ for j, (v, kucuk, yb) in enumerate(BEL, 1):
     if len(pos) < 2 or len(neg) < 2 or len(set(pos + neg)) < 2:
         NOT.append('%s: pozitif ya da negatif grupta en az iki ölçüm ve en az iki farklı değer gerekir (pozitif %d, negatif %d); analiz yapılmadı.' % (BASLIK[v], len(pos), len(neg)))
         continue
-    # ROC ANALYSIS tek degiskende (PAIR=FALSE) DeLong disi bir standart hata verir; belirtec kendi kopyasiyla
-    # eslestirilmis tasarimda calistirilinca her degiskenin AUC standart hatasi DeLong olur (kopya ayni hastalar).
-    H = calistir('r_' + v, ['COMPUTE KOPYA_%d = %s.' % (j, v), 'EXECUTE.', roc_komut([v, 'KOPYA_%d' % j], kucuk, cift=True)])
-    kontrol(v + '.n_pozitif', float(len(pos)), bul(H, 'Case Processing Summary', DV, 'Positive', 'Valid N (listwise)'), 0)
-    kontrol(v + '.n_negatif', float(len(neg)), bul(H, 'Case Processing Summary', DV, 'Negative', 'Valid N (listwise)'), 0)
-    D = auc_delong(pos, neg, kucuk)
-    AUC = '~Area Under the ROC Curve'
-    R['auc'] = kontrol(v + '.auc', D['auc'], bul(H, None, v, 'Area'), 1e-6)
-    R['se'] = kontrol(v + '.se', D['se'], bul(H, None, v, 'Std. Error'), 1e-6)
-    R['ga_alt'] = kontrol(v + '.ga_alt', D['ga_alt'], bul(H, None, v, '~Asymptotic 95%', 'Lower Bound'), 1e-6)
-    R['ga_ust'] = kontrol(v + '.ga_ust', D['ga_ust'], bul(H, None, v, '~Asymptotic 95%', 'Upper Bound'), 1e-6)
-    R['p'] = kontrol(v + '.p', D['p'], bul(H, None, v, 'Asymptotic Sig.'), 1e-6)
-    Ypy = youden(pos, neg, kucuk)
-    nok = koordinatlar(H, v)
-    if nok:
-        Ysp = youden_sec(nok)
-    else:
-        Ysp = {'kesim': None, 'duyarlilik': None, 'ozgulluk': None, 'J': None}
-    # Egri koordinatlari (sekil icin): SPSS'in Coordinates tablosu; --dogrula ile Python'daki aday kesim
-    # noktalariyla nokta nokta karsilastirilir (sayi ve en buyuk fark).
-    egri_py = egri(pos, neg, kucuk)
-    if nok:
-        sp_s = sorted(nok); py_s = sorted(egri_py)
-        kontrol(v + '.egri_nokta_sayisi', float(len(py_s)), float(len(sp_s)), 0)
-        if len(sp_s) == len(py_s):
-            fark = max(max(abs(a[0] - b[0]), abs(a[1] - b[1]), abs(a[2] - b[2])) for a, b in zip(sp_s, py_s))
-            kontrol(v + '.egri_en_buyuk_fark', 0.0, fark, 1e-6)
-        R['egri'] = [list(x) for x in sp_s]
-    else:
+    if JAMOVI:
+        JR = (J.get('belirtecler') or {}).get(v) or {}
+        if 'hata' in JR: NOT.append('%s: jamovi (R) hatası: %s' % (BASLIK[v], JR['hata']))
+        kontrol(v + '.n_pozitif', float(len(pos)), jsay(JR.get('n_pozitif')), 0)
+        kontrol(v + '.n_negatif', float(len(neg)), jsay(JR.get('n_negatif')), 0)
+        D = auc_delong(pos, neg, kucuk)
+        R['auc'] = kontrol(v + '.auc', D['auc'], jsay(JR.get('auc')), 1e-9)
+        # DeLong standart hatasi, GA ve p jamovi'de yok: yalniz Python (notta yazilir)
+        R['se'], R['ga_alt'], R['ga_ust'], R['p'] = D['se'], D['ga_alt'], D['ga_ust'], D['p']
+        Ypy = youden(pos, neg, kucuk)
+        egri_py = egri(pos, neg, kucuk)
+        pn = sorted((b_, c_) for a_, b_, c_ in egri_py)
+        jd, jo = JR.get('duy') or [], JR.get('ozg') or []
+        jn = sorted(zip([jsay(x_) for x_ in jd], [jsay(x_) for x_ in jo])) if None not in [jsay(x_) for x_ in jd + jo] else []
+        kontrol(v + '.egri_nokta_sayisi', float(len(pn)), float(len(jn)) if jn else None, 0)
+        if jn and len(jn) == len(pn):
+            kontrol(v + '.egri_en_buyuk_fark', 0.0, max(max(abs(a_[0] - b_[0]), abs(a_[1] - b_[1])) for a_, b_ in zip(pn, jn)), 1e-9)
         R['egri'] = [list(x) for x in sorted(egri_py)]
-    R['kesim'] = kontrol(v + '.kesim', Ypy['kesim'], Ysp['kesim'], 1e-6)
-    R['duyarlilik'] = kontrol(v + '.duyarlilik', Ypy['duyarlilik'], Ysp['duyarlilik'], 1e-9)
-    R['ozgulluk'] = kontrol(v + '.ozgulluk', Ypy['ozgulluk'], Ysp['ozgulluk'], 1e-9)
+        JY = JR.get('youden') or {}
+        # kesim noktasi SPSS ile ayni tanimla (komsu iki gozlemin ortasi) Python'dan; jamovi (ROCR) ayni Youden noktasini
+        # gozlenen degerle verir: duyarlilik, ozgulluk ve dortlu tablo sayilari karsilastirilir (asagida)
+        R['kesim'] = Ypy['kesim']
+        R['duyarlilik'] = kontrol(v + '.duyarlilik', Ypy['duyarlilik'], jsay(JY.get('duyarlilik')), 1e-9)
+        R['ozgulluk'] = kontrol(v + '.ozgulluk', Ypy['ozgulluk'], jsay(JY.get('ozgulluk')), 1e-9)
+    else:
+        # ROC ANALYSIS tek degiskende (PAIR=FALSE) DeLong disi bir standart hata verir; belirtec kendi kopyasiyla
+        # eslestirilmis tasarimda calistirilinca her degiskenin AUC standart hatasi DeLong olur (kopya ayni hastalar).
+        H = calistir('r_' + v, ['COMPUTE KOPYA_%d = %s.' % (j, v), 'EXECUTE.', roc_komut([v, 'KOPYA_%d' % j], kucuk, cift=True)])
+        kontrol(v + '.n_pozitif', float(len(pos)), bul(H, 'Case Processing Summary', DV, 'Positive', 'Valid N (listwise)'), 0)
+        kontrol(v + '.n_negatif', float(len(neg)), bul(H, 'Case Processing Summary', DV, 'Negative', 'Valid N (listwise)'), 0)
+        D = auc_delong(pos, neg, kucuk)
+        AUC = '~Area Under the ROC Curve'
+        R['auc'] = kontrol(v + '.auc', D['auc'], bul(H, None, v, 'Area'), 1e-6)
+        R['se'] = kontrol(v + '.se', D['se'], bul(H, None, v, 'Std. Error'), 1e-6)
+        R['ga_alt'] = kontrol(v + '.ga_alt', D['ga_alt'], bul(H, None, v, '~Asymptotic 95%', 'Lower Bound'), 1e-6)
+        R['ga_ust'] = kontrol(v + '.ga_ust', D['ga_ust'], bul(H, None, v, '~Asymptotic 95%', 'Upper Bound'), 1e-6)
+        R['p'] = kontrol(v + '.p', D['p'], bul(H, None, v, 'Asymptotic Sig.'), 1e-6)
+        Ypy = youden(pos, neg, kucuk)
+        nok = koordinatlar(H, v)
+        if nok:
+            Ysp = youden_sec(nok)
+        else:
+            Ysp = {'kesim': None, 'duyarlilik': None, 'ozgulluk': None, 'J': None}
+        # Egri koordinatlari (sekil icin): SPSS'in Coordinates tablosu; --dogrula ile Python'daki aday kesim
+        # noktalariyla nokta nokta karsilastirilir (sayi ve en buyuk fark).
+        egri_py = egri(pos, neg, kucuk)
+        if nok:
+            sp_s = sorted(nok); py_s = sorted(egri_py)
+            kontrol(v + '.egri_nokta_sayisi', float(len(py_s)), float(len(sp_s)), 0)
+            if len(sp_s) == len(py_s):
+                fark = max(max(abs(a[0] - b[0]), abs(a[1] - b[1]), abs(a[2] - b[2])) for a, b in zip(sp_s, py_s))
+                kontrol(v + '.egri_en_buyuk_fark', 0.0, fark, 1e-6)
+            R['egri'] = [list(x) for x in sp_s]
+        else:
+            R['egri'] = [list(x) for x in sorted(egri_py)]
+        R['kesim'] = kontrol(v + '.kesim', Ypy['kesim'], Ysp['kesim'], 1e-6)
+        R['duyarlilik'] = kontrol(v + '.duyarlilik', Ypy['duyarlilik'], Ysp['duyarlilik'], 1e-9)
+        R['ozgulluk'] = kontrol(v + '.ozgulluk', Ypy['ozgulluk'], Ysp['ozgulluk'], 1e-9)
     R['J'] = R['duyarlilik'] + R['ozgulluk'] - 1
     tp = int(round(R['duyarlilik'] * len(pos))); tn = int(round(R['ozgulluk'] * len(neg)))
     R['tp'], R['fn'], R['fp'], R['tn'] = tp, len(pos) - tp, len(neg) - tn, tn
     if DOGRULA:  # dortlu tablo veriden de sayilir
         for k_, a_, b_ in zip(('tp', 'fn', 'fp', 'tn'), dortlu(pos, neg, R['kesim'], kucuk), (R['tp'], R['fn'], R['fp'], R['tn'])):
             kontrol('%s.%s' % (v, k_), float(a_), float(b_), 0)
+    if JAMOVI:  # jamovi'nin Youden noktasindaki dortlu tablo, Python kesim noktasindakiyle ayni olmali (ayni siniflama)
+        for k_ in ('tp', 'fn', 'fp', 'tn'):
+            kontrol('%s.%s_jamovi' % (v, k_), float(R[k_]), jsay(JY.get(k_)), 0)
     R['ppv'], R['npv'] = kestirim(R['tp'], R['fn'], R['fp'], R['tn'])
     R['V'] = (D['V10'], D['V01'])
     if eksik:
@@ -273,26 +336,39 @@ elif len(BL) >= 2:
     for k, R in enumerate(BL, 1):
         kom.append('COMPUTE K%d = %s%s.' % (k, '-' if R['kucuk'] else '', R['ad']))
     kom.append('EXECUTE.')
-    spss.Submit(kom)
-    H = calistir('r_karsilastirma', [roc_komut(['K%d' % k for k in range(1, len(BL) + 1)], False, cift=True)])
+    if JAMOVI:  # ortak hastalar yalniz analiz edilebilen belirteclerle (BL) belirlenir: ikinci R cagrisi
+        try:
+            J['ortak'], J['ortak_n'] = (lambda J2: (J2.get('ortak'), J2.get('ortak_n')))(motor.r_calistir(
+                'roc', {'veri': sav, 'meta': os.path.join(os.path.dirname(sav), motor.META), 'durum': DV, 'poz': POZ, 'neg': NEG,
+                        'belirtecler': [{'ad': R['ad'], 'kucuk': R['kucuk']} for R in BL], 'ortak': True, 'yalniz_ortak': True},
+                os.path.join(out, '_motor'), 'roc_ortak')[0])
+        except motor.MotorHatasi as e:
+            dur(str(e))
+    else:
+        spss.Submit(kom)
+        H = calistir('r_karsilastirma', [roc_komut(['K%d' % k for k in range(1, len(BL) + 1)], False, cift=True)])
     DO = {}
     for k, R in enumerate(BL, 1):
         c = idx[R['ad']]
         DO[k] = auc_delong([r[c] for r in ortak if r[0] == POZ], [r[c] for r in ortak if r[0] == NEG], R['kucuk'])
-        DO[k]['ortak_auc'] = kontrol('ortak.K%d.auc' % k, DO[k]['auc'], bul(H, None, 'K%d' % k, 'Area'), 1e-6)
+        DO[k]['ortak_auc'] = kontrol('ortak.K%d.auc' % k, DO[k]['auc'],
+                                     jsay((J.get('ortak') or {}).get(R['ad'])) if JAMOVI else bul(H, None, 'K%d' % k, 'Area'), 1e-6)
     no = DO[1]['m']; nn = DO[1]['n']
-    kontrol('ortak.n_pozitif', float(no), bul(H, 'Case Processing Summary', DV, 'Positive', 'Valid N (listwise)'), 0)
-    kontrol('ortak.n_negatif', float(nn), bul(H, 'Case Processing Summary', DV, 'Negative', 'Valid N (listwise)'), 0)
+    kontrol('ortak.n_pozitif', float(no), jsay((J.get('ortak_n') or {}).get('pozitif')) if JAMOVI else bul(H, 'Case Processing Summary', DV, 'Positive', 'Valid N (listwise)'), 0)
+    kontrol('ortak.n_negatif', float(nn), jsay((J.get('ortak_n') or {}).get('negatif')) if JAMOVI else bul(H, 'Case Processing Summary', DV, 'Negative', 'Valid N (listwise)'), 0)
     for a, b in itertools.combinations(range(1, len(BL) + 1), 2):
         F = delong_fark(DO[a], DO[b])
         cift = ['K%d - K%d' % (a, b), 'K%d-K%d' % (a, b)]
         S = {'a': BL[a - 1]['ad'], 'b': BL[b - 1]['ad'], 'n_pozitif': no, 'n_negatif': nn,
              'auc_a': DO[a]['ortak_auc'], 'auc_b': DO[b]['ortak_auc']}
-        S['fark'] = kontrol('fark.%d_%d' % (a, b), F['fark'], bul(H, 'Paired-Sample Area Difference', cift, 'AUC Difference'), 1e-6)
-        S['ga_alt'] = kontrol('fark.%d_%d.ga_alt' % (a, b), F['ga_alt'], bul(H, 'Paired-Sample Area Difference', cift, '~Asymptotic 95%', 'Lower Bound'), 1e-6)
-        S['ga_ust'] = kontrol('fark.%d_%d.ga_ust' % (a, b), F['ga_ust'], bul(H, 'Paired-Sample Area Difference', cift, '~Asymptotic 95%', 'Upper Bound'), 1e-6)
-        S['z'] = kontrol('fark.%d_%d.z' % (a, b), F['z'], bul(H, 'Paired-Sample Area Difference', cift, 'Asymptotic', 'z'), 1e-5)
-        S['p'] = kontrol('fark.%d_%d.p' % (a, b), F['p'], bul(H, 'Paired-Sample Area Difference', cift, 'Asymptotic', '~Sig.'), 1e-6)
+        if JAMOVI:  # DeLong farki jamovi'de yok: yalniz Python (notta yazilir)
+            for k_ in ('fark', 'ga_alt', 'ga_ust', 'z', 'p'): S[k_] = F[k_]
+        else:
+            S['fark'] = kontrol('fark.%d_%d' % (a, b), F['fark'], bul(H, 'Paired-Sample Area Difference', cift, 'AUC Difference'), 1e-6)
+            S['ga_alt'] = kontrol('fark.%d_%d.ga_alt' % (a, b), F['ga_alt'], bul(H, 'Paired-Sample Area Difference', cift, '~Asymptotic 95%', 'Lower Bound'), 1e-6)
+            S['ga_ust'] = kontrol('fark.%d_%d.ga_ust' % (a, b), F['ga_ust'], bul(H, 'Paired-Sample Area Difference', cift, '~Asymptotic 95%', 'Upper Bound'), 1e-6)
+            S['z'] = kontrol('fark.%d_%d.z' % (a, b), F['z'], bul(H, 'Paired-Sample Area Difference', cift, 'Asymptotic', 'z'), 1e-5)
+            S['p'] = kontrol('fark.%d_%d.p' % (a, b), F['p'], bul(H, 'Paired-Sample Area Difference', cift, 'Asymptotic', '~Sig.'), 1e-6)
         sonuc['karsilastirmalar'].append(S)
     farkli_n = [R['baslik'] for R in BL if (R['n_pozitif'], R['n_negatif']) != (no, nn)]
     NOT.append('AUC karşılaştırması: tüm belirteçleri olan %d hasta (pozitif %d, negatif %d) üzerinde yapılmıştır%s.'
@@ -348,7 +424,13 @@ GN = ['Yön: ' + '; '.join('%s için %s değer pozitif (%s)' % (BASLIK[R['ad']],
                                                                        dad(NEG), NEG),
       'Youden indeksi (J): ' + '; '.join('%s %.3f' % (R['baslik'], R['J']) for R in BL) + '. Eşit J veren kesim noktalarından duyarlılığı yüksek olan seçilir.',
       'PPV ve NPV bu örneklemdeki pozitif oranına (prevalans) bağlıdır; farklı prevalanslı topluma doğrudan aktarılamaz.',
-      'Teknik not: SPSS ROC ANALYSIS tek değişkende DeLong standart hatası vermediği için her belirteç kendi kopyasıyla (KOPYA_n) eşleştirilmiş tasarımda çalıştırılmıştır; SPSS çıktısındaki "belirteç – KOPYA_n" farkı (0) bu teknik adımdır ve yorumlanmaz.']
+      ('Analizler jamovi %s ile yapılmıştır (R %s, ROCR %s).' % (motor.surum().get('jamovi'), J['motor']['R'], J['motor']['ROCR']) if JAMOVI else
+       'Teknik not: SPSS ROC ANALYSIS tek değişkende DeLong standart hatası vermediği için her belirteç kendi kopyasıyla (KOPYA_n) eşleştirilmiş tasarımda çalıştırılmıştır; SPSS çıktısındaki "belirteç – KOPYA_n" farkı (0) bu teknik adımdır ve yorumlanmaz.')]
+if JAMOVI:
+    GN.append('Yalnız Python ile hesaplanan değerler: AUC standart hatası, %95 GA ve p değeri' + (', AUC karşılaştırmaları (fark, GA, p)' if KS else '')
+              + ' (DeLong yöntemi). jamovi\'de DeLong yöntemi bulunmadığı için bu değerler ikinci bir hesapla doğrulanamamıştır; '
+              'aynı Python hesabı eklentinin testlerinde SPSS 27 çıktısıyla birebir aynı bulunmuştur. Kesim noktası SPSS ile aynı tanımla '
+              '(komşu iki gözlemin ortası) verilmiştir.')
 if TAM:
     GN.append('Tam ayırma (standart hata 0): ' + ', '.join(TAM) + '. Güven aralığı normal yaklaşımla hesaplanamaz, tabloda "–" gösterildi; p değeri yorumlanırken örneklemin bu belirteçte grupları tamamen ayırdığı belirtilmelidir.')
 if KESILEN:
@@ -361,7 +443,9 @@ for nm, lst, ad_ in (('belirteç', BL, 'baslik'), ('karşılaştırma', KS, None
         s_ = ("Çoklu karşılaştırma (%s): tablodaki p değerleri düzeltilmemiştir; Holm (1979) yöntemiyle düzeltilmiş p değerleri roc.json dosyasında (p_holm) yer alır. " % nm)
         s_ += ('Holm düzeltmesinden sonra anlamlılığını yitiren: ' + ', '.join(kayip) + '.') if kayip else 'Holm düzeltmesinden sonra anlamlılık kararı değişen %s yoktur.' % nm
         GN.append(s_)
-if DOGRULA:
+if JAMOVI:
+    GN.append("Doğrulama: AUC, ROC eğrisi noktaları, Youden noktası, duyarlılık, özgüllük ve dörtlü tablo sayıları Python'da ve jamovi'de (R, ROCR) birbirinden bağımsız hesaplanmış, %d/%d değer uyumlu bulunmuştur." % (len(UYUM) - kotu, len(UYUM)))
+elif DOGRULA:
     GN.append("Doğrulama: tablodaki tüm istatistikler Python'da ve SPSS'te birbirinden bağımsız hesaplanmış, %d/%d değer uyumlu bulunmuştur." % (len(UYUM) - kotu, len(UYUM)))
 else:
     s_ = "Kaynak: AUC, GA, p, kesim noktası, duyarlılık ve özgüllük SPSS ROC ANALYSIS çıktısından alınmıştır; PPV ve NPV bu değerlerden ve grup sayılarından hesaplanmıştır."
@@ -378,17 +462,21 @@ if kotu == 0:
     io.open(tf, 'w', encoding='utf-8').write(metin)
 elif os.path.exists(tf):
     os.remove(tf)
-sonuc['kip'] = 'dogrula' if DOGRULA else 'spss'
+sonuc['kip'] = 'jamovi' if JAMOVI else ('dogrula' if DOGRULA else 'spss')
+if JAMOVI: sonuc['motor'] = dict(J['motor'], jamovi=motor.surum().get('jamovi'))
 sonuc['python_yedek'] = YEDEK
-sonuc['dogrulama'] = [{'ne': n_, 'python': p_, 'spss': s_, 'durum': d_} for n_, p_, s_, d_ in UYUM]
+sonuc['dogrulama'] = [{'ne': n_, 'python': p_, ('jamovi' if JAMOVI else 'spss'): s_, 'durum': d_} for n_, p_, s_, d_ in UYUM]
 json.dump(sonuc, io.open(os.path.join(out, 'roc.json'), 'w', encoding='utf-8'), ensure_ascii=False, indent=1, default=str)
 print(metin)
 if DOGRULA:
     for n_, p_, s_, d_ in UYUM:
-        if d_ != 'OK': print('%-10s %-28s py=%s spss=%s' % (d_, n_, p_, s_))
+        if d_ != 'OK': print('%-10s %-28s py=%s ' % (d_, n_, p_) + ('jamovi' if JAMOVI else 'spss') + '=%s' % (s_,))
     print('dogrulama: %d/%d OK' % (len(UYUM) - kotu, len(UYUM)))
 else:
     print('dogrulama: kapali (SPSS degerleri kullanildi; bagimsiz Python kontrolu icin --dogrula)')
     if YEDEK: print('SPSS ciktisinda bulunamayip Python ile doldurulan: ' + ', '.join(YEDEK))
+if JAMOVI and any(u[3] == 'JAMOVI_YOK' for u in UYUM):
+    print('DURDURULDU: jamovi ciktisinda beklenen deger(ler) yok (dogrulama uyumsuzlugu degil, motor sorunu): '
+          + ', '.join(u[0] for u in UYUM if u[3] == 'JAMOVI_YOK')); sys.exit(2)
 if kotu: print('DURDURULDU: uyumsuzluk var, tablo.md yazilmadi')
 sys.exit(1 if kotu else 0)

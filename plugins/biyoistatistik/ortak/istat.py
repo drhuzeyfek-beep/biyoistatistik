@@ -185,6 +185,7 @@ def anova(gr):
             'omega2': (ssb - df1 * msw) / (sst + msw) if sst + msw > 0 else None}
 
 def welch(gr):
+    if any(len(g) < 2 for g in gr): return None  # n=1 grubun varyansi tanimsiz
     k = len(gr); n = [len(g) for g in gr]; m = [ort(g) for g in gr]; v = [var(g) for g in gr]
     if any(x <= 0 for x in v): return None
     w = [n[i] / v[i] for i in range(k)]; W = sum(w)
@@ -196,6 +197,7 @@ def welch(gr):
     return {'F': F, 'df1': k - 1, 'df2': df2, 'p': f_p(F, k - 1, df2)}
 
 def brown_forsythe(gr):
+    if any(len(g) < 2 for g in gr): return None
     k = len(gr); n = [len(g) for g in gr]; N = sum(n); m = [ort(g) for g in gr]; v = [var(g) for g in gr]
     G = sum(n[i] * m[i] for i in range(k)) / N
     ssb = sum(n[i] * (m[i] - G) ** 2 for i in range(k))
@@ -222,7 +224,10 @@ def games_howell(gr):
     k = len(gr); R = {}
     for i in range(k):
         for j in range(i + 1, k):
-            ni, nj = len(gr[i]), len(gr[j]); vi, vj = var(gr[i]) / ni, var(gr[j]) / nj
+            ni, nj = len(gr[i]), len(gr[j])
+            if ni < 2 or nj < 2 or var(gr[i]) + var(gr[j]) <= 0:  # varyans tanimsiz ya da iki grupta da sifir
+                R[(i, j)] = {'fark': ort(gr[i]) - ort(gr[j]), 'se': None, 'df': None, 'p': None, 'alt': None, 'ust': None}; continue
+            vi, vj = var(gr[i]) / ni, var(gr[j]) / nj
             fark = ort(gr[i]) - ort(gr[j]); se = math.sqrt(vi + vj)
             df = (vi + vj) ** 2 / (vi * vi / (ni - 1) + vj * vj / (nj - 1))
             qs = abs(fark) / (se / math.sqrt(2))
@@ -324,3 +329,49 @@ def holm(p):
     for r, i in enumerate(idx):
         en = max(en, min(1.0, (m - r) * p[i])); out[i] = en
     return out
+
+
+# ---------------- Spearman p (R cor.test kurali; jamovi kipi) ----------------
+# R: baglar yoksa ve n<1290 ise S = sum d^2 istatistiginin kesin dagilimi (AS 89, Best ve Roberts 1975): n<=9 tam sayim,
+# daha buyuk n'de Edgeworth serisi. Bag varsa t yaklasimi (SPSS ile ayni). SPSS her zaman t yaklasimini kullanir.
+_PRHO = {}
+def _prho_dagilim(n):
+    if n not in _PRHO:
+        import itertools
+        say = {}
+        for p in itertools.permutations(range(n)):
+            s = sum((i - p[i]) ** 2 for i in range(n)); say[s] = say.get(s, 0) + 1
+        _PRHO[n] = say
+    return _PRHO[n]
+
+def prho(n, is_, alt):
+    # alt=True: P[S < is], alt=False: P[S >= is]
+    pv = 0.0 if alt else 1.0
+    if n <= 1 or is_ <= 0: return pv
+    if is_ > n * (n * n - 1) / 3.0: return 1 - pv
+    if n <= 9:
+        D = _prho_dagilim(n); top = float(sum(D.values()))
+        ust = sum(c for s, c in D.items() if s >= is_)
+        return (top - ust) / top if alt else ust / top
+    c1, c2, c3, c4, c5, c6 = 0.2274, 0.2531, 0.1745, 0.0758, 0.1033, 0.3932
+    c7, c8, c9, c10, c11, c12 = 0.0879, 0.0151, 0.0072, 0.0831, 0.0131, 4.6e-4
+    js = is_ + (is_ % 2)  # S hep cift: R (prho.c) tek is'i bir ustteki cifte yuvarlar
+    b = 1.0 / n
+    x = (6 * (js - 1) * b / (n * n - 1) - 1) * math.sqrt(1 / b - 1)
+    y = x * x
+    u = x * b * (c1 + b * (c2 + c3 * b) + y * (-c4 + b * (c5 + c6 * b) - y * b * (c7 + c8 * b - y * (c9 - c10 * b + y * b * (c11 - c12 * y)))))
+    y = u / math.exp(y / 2)
+    pv = (-y if alt else y) + (norm_cdf(x) if alt else 1 - norm_cdf(x))
+    return min(1.0, max(0.0, pv))
+
+def spearman_p_r(rho, n, bag):
+    """R cor.test(method='spearman') iki yonlu p. rho: siralarda Pearson; bag: x ya da y'de bag var mi."""
+    if bag or n >= 1290:
+        if abs(rho) >= 1: return 0.0
+        return t_p2(rho * math.sqrt((n - 2) / (1 - rho * rho)), n - 2)
+    q = (n ** 3 - n) * (1 - rho) / 6.0
+    if q > (n ** 3 - n) / 6.0:
+        p = prho(n, round(q - 1), False)
+    else:
+        p = prho(n, round(q) + 2, True)
+    return min(2 * p, 1.0)

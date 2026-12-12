@@ -22,7 +22,7 @@ Argümanlar: $ARGUMENTS (ilk kelime veri adı, ikinci kelime şekil türü ya da
 ## Adımlar
 1. Veri adı `<ad>` verilmemişse `${CLAUDE_PROJECT_DIR}/analiz/` altındaki klasörleri listele ve sor. Şekil türü verilmemişse seçenekleri say ve sor:
    - **ROC eğrisi**: `analiz/<ad>/_calisma/roc/<klasör>/roc.json` gerekir (yoksa önce `/biyoistatistik:roc`).
-   - **Kutu grafiği**: `temiz.sav` ve `plan.json` gerekir; çizilecek sayısal değişkenler ve (isteğe bağlı) grup değişkeni araştırmacıdan alınır.
+   - **Kutu grafiği**: `temiz.sav` (SPSS) ya da `temiz.csv` (jamovi motoru; çeyreklikler R type 7, açıklamada yazar) ve `plan.json` gerekir; çizilecek sayısal değişkenler ve (isteğe bağlı) grup değişkeni araştırmacıdan alınır.
    - **Kaplan-Meier eğrileri**: `analiz/<ad>/_calisma/sagkalim/<klasör>/sagkalim.json` gerekir (yoksa önce `/biyoistatistik:sagkalim`).
    - **Saçılım grafiği**: `analiz/<ad>/_calisma/korelasyon/<klasör>/korelasyon.json` gerekir. Bu sürümden önce üretilmiş kayıtta hasta değerleri yoktur (çıkış 2, "yeniden calistirilmali"): önce `/biyoistatistik:korelasyon` yeniden çalıştırılmalı. Çizilecek çiftleri araştırmacı seçer.
    - **Yüzde çubuk grafiği**: `karsilastirma/<grup>` (iki ya da daha çok grup) ya da `eslestirilmis/<klasör>` klasöründeki `tablo.md` yeterlidir; n (%) değerleri tablodan olduğu gibi alınır.
@@ -40,14 +40,14 @@ Argümanlar: $ARGUMENTS (ilk kelime veri adı, ikinci kelime şekil türü ya da
      Her eğri tablo 1'deki gibi o belirtecin tüm verisi olan hastalarla çizilir; dolu nokta Youden kesim noktasıdır. `roc.json` eski bir sürümle üretilmişse (çıkış 2, "yeniden calistirilmali") önce `/biyoistatistik:roc` yeniden çalıştırılmalı.
    - Kutu grafiği (çıktı klasörü kısa bir ad, ör. grup değişkeninin adı ya da `genel`):
      ```bash
-     "${CLAUDE_PLUGIN_ROOT}/ortak/spss_py.sh" "${CLAUDE_PLUGIN_ROOT}/ortak/kutu.py" "${CLAUDE_PROJECT_DIR}/analiz/<ad>/_calisma/temiz/temiz.sav" "${CLAUDE_PROJECT_DIR}/analiz/<ad>/_calisma/kontrol/plan.json" "${CLAUDE_PROJECT_DIR}/analiz/<ad>/_calisma/kutu/<klasör>" --degiskenler "<v1>,<v2>" [--grup <grup>] [--noktalar] [--dil en] [--ondalik nokta] [--gri]
+     "${CLAUDE_PLUGIN_ROOT}/ortak/spss_py.sh" "${CLAUDE_PLUGIN_ROOT}/ortak/kutu.py" "${CLAUDE_PROJECT_DIR}/analiz/<ad>/_calisma/temiz/temiz.sav|temiz.csv" "${CLAUDE_PROJECT_DIR}/analiz/<ad>/_calisma/kontrol/plan.json" "${CLAUDE_PROJECT_DIR}/analiz/<ad>/_calisma/kutu/<klasör>" --degiskenler "<v1>,<v2>" [--grup <grup>] [--noktalar] [--dil en] [--ondalik nokta] [--gri]
      ```
      `--noktalar`: tek tek gözlemler de gri nokta olarak çizilir (küçük örneklemlerde dergilerin tercih ettiği görünüm). Bağımsız Python kontrolü istenirse `--dogrula` ekle; istenmeden ekleme.
    - Kaplan-Meier:
      ```bash
      "${CLAUDE_PLUGIN_ROOT}/ortak/spss_py.sh" "${CLAUDE_PLUGIN_ROOT}/ortak/sekil.py" km "${CLAUDE_PROJECT_DIR}/analiz/<ad>/_calisma/sagkalim/<klasör>" [--zamanlar "0,12,24,36"] [--dil en] [--ondalik nokta] [--gri] [--no N]
      ```
-     `--zamanlar`: x ekseninin işaretleri ve risk altındaki hasta tablosunun sütunları (verilmezse eksen kendiliğinden bölünür). Eğri, sağkalım tablosuyla aynı (SPSS'ten doğrulanmış) basamaklardır; dikey çentikler sansürlenmiş hastalardır. Gruplu analizde log-rank p değeri tablodan alınıp eğrinin sol altına yazılır.
+     `--zamanlar`: x ekseninin işaretleri ve risk altındaki hasta tablosunun sütunları (verilmezse eksen kendiliğinden bölünür). Eğri, sağkalım tablosuyla aynı (SPSS ya da jamovi ile doğrulanmış) basamaklardır; dikey çentikler sansürlenmiş hastalardır. Gruplu analizde log-rank p değeri tablodan alınıp eğrinin sol altına yazılır.
    - Orman grafiği (lojistik: OR, sagkalim: Cox HR):
      ```bash
      "${CLAUDE_PLUGIN_ROOT}/ortak/spss_py.sh" "${CLAUDE_PLUGIN_ROOT}/ortak/sekil.py" orman "${CLAUDE_PROJECT_DIR}/analiz/<ad>/_calisma/<lojistik|sagkalim>/<klasör>" [--dil en] [--gri] [--no N]

@@ -10,7 +10,7 @@
 # Kullanim: yontem_topla.py analiz/<ad>                       kayit listesini yazdirir
 #           yontem_topla.py analiz/<ad> --denetle yontem.md   metinde kayitta olmayan test/yontem adi var mi
 # Cikis: 0 tamam (denetim gecti), 1 denetim kaldi, 2 girdi hatasi
-import os, sys, io, re, csv, glob, argparse
+import os, sys, io, re, csv, json, glob, argparse
 from collections import Counter, OrderedDict
 from xlsx_oku import fold
 
@@ -47,6 +47,7 @@ TERIM = [
     ('tukey', 'Tukey HSD', r"tukey"),
     ('games_howell', 'Games-Howell', r"games[- ]howell"),
     ('dunn', 'Dunn testi', r"\bdunn"),
+    ('durbin_conover', 'Durbin-Conover testi', r"durbin[- ]conover"),  # Friedman sonrasi (jamovi); Durbin-Watson'dan once
     ('bonferroni', 'Bonferroni duzeltmesi', r"bonferroni"),
     ('pearson_kor', 'Pearson korelasyon analizi', r"pearson'?s?\s+(korelasyon|correlation|product|moment)"),
     ('ki_kare', 'Pearson ki-kare testi', r"(ki[- ]?kare|chi[- ]?square[d]?)\s*(test|testi|bagimsizlik|analiz)"),
@@ -63,6 +64,7 @@ TERIM = [
     ('durbin', 'Durbin-Watson', r"durbin[- ]watson"),
     ('vif', 'VIF', r"\bvif\b|varyans sisirme|variance inflation"),
     ('cohen_d', "Cohen's d", r"cohen'?s?\s*d\b"),
+    ('rank_biserial', 'sira-cift serisel korelasyon (rank-biserial)', r"rank[- ]?biserial|sira[- ]cift serisel"),
     ('hedges', "Hedges' g", r"hedges'?s?\s*g\b"),
     ('cramer', "Cramer V", r"cram[eé]r'?s?\s*v\b"),
     ('eta', 'eta kare', r"eta[- ]?kare|eta[- ]squared|η²|η2"),
@@ -87,7 +89,7 @@ TERIM = [
 ]
 AD = {k: g for k, g, _ in TERIM}
 # Etki buyuklugu yalnizca ilgili test kullanildiysa metne girebilir (not satiri tum olasiliklari sayar)
-ETKI = {'cohen_d': ('student_t', 'welch_t', 'eslestirilmis_t'), 'hedges': ('student_t', 'welch_t', 'eslestirilmis_t'),
+ETKI = {'cohen_d': ('student_t', 'welch_t', 'eslestirilmis_t'), 'hedges': ('student_t', 'welch_t', 'eslestirilmis_t'), 'rank_biserial': ('mann_whitney', 'wilcoxon'),
         'eta': ('anova', 'welch_anova', 'tekrarli'), 'epsilon': ('kruskal',), 'cramer': ('ki_kare', 'ffh', 'fisher'),
         'kendall_w': ('friedman',)}
 
@@ -199,12 +201,15 @@ def analizler(C):
                         a['izin'].add(k)
             else:  # tanimlayici, regresyon, lojistik: secim kurali yok, tum metin kullanilir
                 a['izin'].update(bul(tum))
-                if tur == 'tanimlayici':  # normallik tablosu her zaman iki testi de verir (adlari tablo satirinda)
-                    a['izin'].update(['shapiro', 'ks'])
+                if tur == 'tanimlayici':  # normallik tablosundaki testler (adlari tablo basliginda); jamovi'de yalniz Shapiro-Wilk
+                    a['izin'].update(['shapiro'] + (['ks'] if 'Kolmogorov-Smirnov p' in tum else []))
+                    a['ks'] = 'Kolmogorov-Smirnov p' in tum
                 if tur == 'regresyon':
                     a['izin'].add('dogrusal_reg')
                 if tur == 'lojistik':
                     a['izin'].add('lojistik')
+                    if 'Hosmer-Lemeshow χ²' not in tum:  # jamovi kipinde test yapilmaz; notta yalniz neden verilmedigi yazar
+                        a['izin'].discard('hosmer')
             if 'Holm (1979)' in tum:
                 a['izin'].add('holm')
             for anahtar in ('Test seçimi', 'Çoklu karşılaştırma', 'Anlamlı ikili farklar', 'Etki büyüklüğü', 'Çeyreklikler'):
@@ -251,7 +256,7 @@ def temizlik(C):
             k['duzeltildi'] += 1
     satir_sil = len(set(x['satir'] for x in r if (x.get('karar') or '').strip().upper() == 'SATIR_SIL'))
     return dict(toplam=len(r), sayim=k, satir_sil=satir_sil,
-                temiz=os.path.isfile(os.path.join(C, 'temiz', 'temiz.sav')))
+                temiz=any(os.path.isfile(os.path.join(C, 'temiz', f)) for f in ('temiz.sav', 'temiz.csv')))
 
 
 def plan_zamani(satir, A):
@@ -293,8 +298,27 @@ def yazdir(P, A, T):
         print('PLAN ZAMANI: ' + plan_zamani(m.group(1) if m else '', A))
     else:
         print('HIPOTEZ PLANI: yok')
-    sv = spss_surum()
-    print('YAZILIM: IBM SPSS Statistics %s' % (sv if sv else '(surum bulunamadi; arastirmaciya sor)'))
+    jm = os.path.join(P, '_calisma', 'temiz', 'temiz_meta.json')
+    if os.path.isfile(jm):  # proje jamovi motoruyla temizlendi (karar_uygula.py --motor jamovi)
+        sv = json.load(io.open(jm, encoding='utf-8')).get('surum', {})
+        ek = []  # ROC ve sagkalim jmv disindaki R paketleriyle yapilir (jamovi kurulumunda gelir); surum analiz kaydindan
+        for tur, kayit, paket, ne in (('roc', 'roc.json', 'ROCR', 'ROC analizi'), ('sagkalim', 'sagkalim.json', 'survival', 'sagkalim analizi')):
+            sur = set()
+            for f in glob.glob(os.path.join(P, '_calisma', tur, '*', kayit)):
+                try:
+                    J = json.load(io.open(f, encoding='utf-8'))
+                except (OSError, ValueError):
+                    continue
+                if J.get('kip') == 'jamovi' and os.path.isfile(os.path.join(os.path.dirname(f), 'tablo.md')):
+                    sur.add((J.get('motor') or {}).get(paket) or '?')
+            if sur:
+                ek.append('%s R %s %s paketiyle' % (ne, paket, '/'.join(sorted(sur))))
+        print('YAZILIM: jamovi %s (The jamovi project); hesaplamalar jamovi\'nin R %s ortami ve jmv %s paketiyle%s' % (
+            sv.get('jamovi', '(surum bulunamadi; arastirmaciya sor)'), sv.get('R', '?'), sv.get('jmv', '?'),
+            ('; ' + ', '.join(ek) + ' (paketler jamovi kurulumuyla gelir)') if ek else ''))
+    else:
+        sv = spss_surum()
+        print('YAZILIM: IBM SPSS Statistics %s' % (sv if sv else '(surum bulunamadi; arastirmaciya sor)'))
     print('ANLAMLILIK: p<0.05, iki yonlu (duzeltilmemis p; eklentinin sabit kurali)')
     if T:
         s = T['sayim']
@@ -327,7 +351,7 @@ def yazdir(P, A, T):
         for x in a['dislanan']:
             print('  EKSIK VERI: ' + x)
         if a['tur'] == 'tanimlayici':
-            print('  NORMALLIK TESTLERI: Shapiro-Wilk ve Kolmogorov-Smirnov (Lilliefors duzeltmeli)')
+            print('  NORMALLIK TESTLERI: Shapiro-Wilk' + (' ve Kolmogorov-Smirnov (Lilliefors duzeltmeli)' if a.get('ks', True) else ''))
         if a['tur'] in ('regresyon', 'lojistik'):
             for n in a['notlar']:
                 if not n.startswith(('Doğrulama', 'Kaynak')) and n not in a['dislanan']:

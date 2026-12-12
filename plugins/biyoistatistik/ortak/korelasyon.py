@@ -4,14 +4,18 @@
 # --dogrula: her sayi Python'da bagimsiz hesaplanir ve SPSS ciktisiyla karsilastirilir (uyumsuzlukta tablo yazilmaz).
 # Eksik veri: korelasyonlar her ciftte iki degiskenin de dolu oldugu olgularla (PAIRWISE);
 #             Shapiro-Wilk her degiskenin kendi dolu olgulariyla (EXAMINE /MISSING PAIRWISE).
-# Kullanim: spss_py.sh korelasyon.py temiz.sav plan.json cikti_klasoru [--degiskenler a,b,c] [--dogrula]
-# Cikis kodlari: 0 basarili, 1 dogrulama basarisiz, 2 kullanim/veri hatasi, 3 SPSS Python yok (spss_py.sh).
+# jamovi motoru (veri temiz.csv): degerler jmv'den (ortak/jmv/kor.R; descriptives, corrMatrix), her zaman Python'la dogrulanir.
+#   Spearman p jamovi (R cor.test) kuraliyla: bag yoksa ve n<1290 ise kesin dagilim (n<=9 tam sayim, ustunde Edgeworth, AS 89),
+#   bag varsa t yaklasimi. SPSS her zaman t yaklasimi kullanir; Python ikisini de hesaplar (istat.spearman_p_r).
+# Kullanim: spss_py.sh korelasyon.py temiz.sav|temiz.csv plan.json cikti_klasoru [--degiskenler a,b,c] [--dogrula]
+# Cikis kodlari: 0 basarili, 1 dogrulama basarisiz, 2 kullanim/veri hatasi ya da jamovi calismadi, 3 Python yok (spss_py.sh).
 import sys, os, io, json, math, locale, argparse, itertools
 from collections import Counter
 import xml.etree.ElementTree as ET
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import motor
 from normallik import shapiro  # Royston, SPSS ile ayni yaklasim
-from istat import t_p2, holm
+from istat import t_p2, holm, spearman_p_r
 ESIK_N = 10   # cift basina n bu degerin altindaysa normallige bakilmadan Spearman
 ALFA = 0.05
 
@@ -23,12 +27,16 @@ A = ap.parse_args()  # kullanim hatasinda argparse 2 ile cikar
 DOGRULA = A.dogrula
 sav, planf, out = [os.path.abspath(x) for x in (A.sav, A.plan, A.out)]
 plan = json.load(io.open(planf, encoding='utf-8'))
-locale.setlocale(locale.LC_ALL, 'English_United States.1252')
-import spss
-try:
-    spss.Submit("SET LOCALE='English_United States.1252'.")
-except Exception as e:
-    print('locale bootstrap:', e)
+JAMOVI = motor.jamovi_mi(sav)
+if JAMOVI:
+    DOGRULA = True  # jamovi kipinde her deger her zaman Python'la karsilastirilir
+else:
+    locale.setlocale(locale.LC_ALL, 'English_United States.1252')
+    import spss
+    try:
+        spss.Submit("SET LOCALE='English_United States.1252'.")
+    except Exception as e:
+        print('locale bootstrap:', e)
 
 def q(s):
     return "'" + str(s).replace("'", "''") + "'"
@@ -59,10 +67,18 @@ def sira(v):
 def degisken_var(v): return len(v) >= 2 and max(v) > min(v)
 
 # ---------------- veri ----------------
-spss.Submit('SET OLANG=ENGLISH DECIMAL=DOT TVARS=NAMES TNUMBERS=VALUES.\nGET FILE=%s.' % q(sav.replace(os.sep, '/')))
-if os.environ.get('BIYO_AYRINTI') != '1':
-    spss.SetOutput('OFF')  # OXML dosyalari yazilmaya devam eder; ayrinti icin BIYO_AYRINTI=1
-ADLAR = [spss.GetVariableName(i) for i in range(spss.GetVariableCount())]
+if JAMOVI:
+    try:
+        KOL, META = motor.veri_oku(sav)
+    except motor.MotorHatasi as e:
+        print('DURDURULDU: ' + str(e)); sys.exit(2)
+    TIP = {x['ad']: x.get('tip') for x in META.get('degiskenler', [])}
+    ADLAR = list(KOL)
+else:
+    spss.Submit('SET OLANG=ENGLISH DECIMAL=DOT TVARS=NAMES TNUMBERS=VALUES.\nGET FILE=%s.' % q(sav.replace(os.sep, '/')))
+    if os.environ.get('BIYO_AYRINTI') != '1':
+        spss.SetOutput('OFF')  # OXML dosyalari yazilmaya devam eder; ayrinti icin BIYO_AYRINTI=1
+    ADLAR = [spss.GetVariableName(i) for i in range(spss.GetVariableCount())]
 PD = {d['spss_ad']: d for d in plan.get('degiskenler', []) if isinstance(d, dict) and d.get('spss_ad')}
 if A.degiskenler:
     DEG = list(dict.fromkeys(x.strip() for x in A.degiskenler.split(',') if x.strip()))
@@ -73,7 +89,7 @@ else:
     DEG = [v for v, d in PD.items() if d.get('tip') == 'sayisal' and v in ADLAR]
 if len(DEG) < 2:
     print('DURDURULDU: korelasyon icin en az iki sayisal degisken gerekir (bulunan: %s)' % (', '.join(DEG) or 'yok')); sys.exit(2)
-METIN = [v for v in DEG if spss.GetVariableType(ADLAR.index(v)) != 0]
+METIN = [v for v in DEG if (TIP.get(v) not in ('sayisal', 'kategorik') if JAMOVI else spss.GetVariableType(ADLAR.index(v)) != 0)]
 if METIN:
     print('DURDURULDU: metin (string) olarak kayitli degisken(ler): %s. Korelasyon sayisal degisken bekler; temiz.sav eski bir '
           'surumle uretilmis olabilir. /biyoistatistik:veri-temizle yeniden calistirilmali.' % ', '.join(METIN)); sys.exit(2)
@@ -85,13 +101,28 @@ def et(v):
     d = PD.get(v, {})
     return next((d[k].strip() for k in ('etiket', 'baslik', 'label') if isinstance(d.get(k), str) and d[k].strip()), v)
 
-cur = spss.Cursor([ADLAR.index(v) for v in DEG], accessType='r'); rows = cur.fetchall(); cur.close()
-kol = {v: [r[i] for r in rows] for i, v in enumerate(DEG)}
+if JAMOVI:
+    kol = {v: list(KOL[v]) for v in DEG}
+    rows = list(range(len(kol[DEG[0]])))
+else:
+    cur = spss.Cursor([ADLAR.index(v) for v in DEG], accessType='r'); rows = cur.fetchall(); cur.close()
+    kol = {v: [r[i] for r in rows] for i, v in enumerate(DEG)}
 
 # ---------------- SPSS calistirma ve OXML okuma ----------------
 os.makedirs(out, exist_ok=True)
-import spv
-SPV = spv.baslat(out)
+if JAMOVI:
+    try:
+        J, _ = motor.r_calistir('kor', {'veri': sav, 'meta': os.path.join(os.path.dirname(sav), motor.META), 'degiskenler': DEG},
+                                os.path.join(out, '_motor'), 'kor')
+    except motor.MotorHatasi as e:
+        print('DURDURULDU: ' + str(e)); sys.exit(2)
+    print('motor: jamovi %s (jmv %s, R %s)' % (motor.surum().get('jamovi'), J['motor']['jmv'], J['motor']['R']))
+    def jsay(x):
+        if isinstance(x, bool) or not isinstance(x, (int, float)): return None
+        return None if math.isnan(x) or math.isinf(x) else float(x)
+else:
+    import spv
+    SPV = spv.baslat(out)
 NS = '{http://www.ibm.com/software/analytics/spss/xml/oms}'
 def calistir(ad, komutlar):
     f = os.path.join(out, ad + '.xml').replace(os.sep, '/')
@@ -130,26 +161,41 @@ def kontrol(ne, py, sp, tol):
         return py if sp is None else sp
     if sp is None and py is None: return None
     if sp is None:
-        UYUM.append((ne, py, None, 'SPSS_YOK')); return py
+        UYUM.append((ne, py, None, 'JAMOVI_YOK' if JAMOVI else 'SPSS_YOK')); return py
     if py is None:
         UYUM.append((ne, None, sp, 'PY_YOK')); return sp
     UYUM.append((ne, py, sp, 'OK' if abs(py - sp) <= tol else 'UYUMSUZ'))
     return sp
 
 # ---------------- normallik (Shapiro-Wilk) ----------------
-Hn = calistir('normallik', ['EXAMINE VARIABLES=%s /PLOT NPPLOT /STATISTICS NONE /MISSING PAIRWISE.' % ' '.join(DEG)])
+if JAMOVI:
+    def sw_deger(v, k):
+        S_ = J['sw'].get(v) or {}
+        return jsay(S_.get('W' if k == 'Statistic' else 'p'))
+else:
+    Hn = calistir('normallik', ['EXAMINE VARIABLES=%s /PLOT NPPLOT /STATISTICS NONE /MISSING PAIRWISE.' % ' '.join(DEG)])
+    def sw_deger(v, k): return bul_tam(Hn, 'Tests of Normality', v, 'Shapiro-Wilk', k)
 SW = {}
 for v in DEG:
     x = [a for a in kol[v] if a is not None]
     py = shapiro(x) if len(x) >= 3 and degisken_var(x) else None
-    W = kontrol(v + '.sw_W', py[0] if py else None, bul_tam(Hn, 'Tests of Normality', v, 'Shapiro-Wilk', 'Statistic'), 5e-4)
-    p = kontrol(v + '.sw_p', py[1] if py else None, bul_tam(Hn, 'Tests of Normality', v, 'Shapiro-Wilk', 'Sig.'), 1e-3)
+    W = kontrol(v + '.sw_W', py[0] if py else None, sw_deger(v, 'Statistic'), 5e-4)
+    p = kontrol(v + '.sw_p', py[1] if py else None, sw_deger(v, 'Sig.'), 1e-3)
     SW[v] = {'etiket': et(v), 'n': len(x), 'W': W, 'p': p, 'sabit': len(x) >= 2 and not degisken_var(x)}
 def normal(v): return SW[v]['p'] is not None and SW[v]['p'] >= ALFA
 
 # ---------------- korelasyonlar ----------------
-Hp = calistir('pearson', ['CORRELATIONS /VARIABLES=%s /PRINT=TWOTAIL NOSIG /MISSING=PAIRWISE.' % ' '.join(DEG)])
-Hs = calistir('spearman', ['NONPAR CORR /VARIABLES=%s /PRINT=SPEARMAN TWOTAIL NOSIG /MISSING=PAIRWISE.' % ' '.join(DEG)])
+if JAMOVI:
+    JK = {'P': {'r': 'r', 'p': 'rp'}, 'S': {'r': 'rho', 'p': 'rhop'}}
+    def kor_deger(a, b, test, k):
+        C_ = J['ciftler'].get('%s~%s' % (a, b)) or {}
+        return jsay(C_.get('n' if k == 'n' else JK[test][k]))
+else:
+    Hp = calistir('pearson', ['CORRELATIONS /VARIABLES=%s /PRINT=TWOTAIL NOSIG /MISSING=PAIRWISE.' % ' '.join(DEG)])
+    Hs = calistir('spearman', ['NONPAR CORR /VARIABLES=%s /PRINT=SPEARMAN TWOTAIL NOSIG /MISSING=PAIRWISE.' % ' '.join(DEG)])
+    def kor_deger(a, b, test, k):
+        H, lab = (Hp, 'Pearson Correlation') if test == 'P' else (Hs, 'Correlation Coefficient')
+        return bul_tam(H, 'Correlations', a, b, {'r': lab, 'p': 'Sig. (2-tailed)', 'n': 'N'}[k])
 CIFT = []
 for a, b in itertools.combinations(DEG, 2):
     ix = [i for i in range(len(rows)) if kol[a][i] is not None and kol[b][i] is not None]
@@ -162,16 +208,21 @@ for a, b in itertools.combinations(DEG, 2):
     R['test'] = 'P' if n >= ESIK_N and normal(a) and normal(b) else 'S'
     R['neden'] = ('n<%d' % ESIK_N) if n < ESIK_N else (None if R['test'] == 'P' else 'normal dagilim yok')
     py = pearson(x, y) if R['test'] == 'P' else pearson(sira(x), sira(y))
-    H, lab = (Hp, 'Pearson Correlation') if R['test'] == 'P' else (Hs, 'Correlation Coefficient')
+    if JAMOVI and R['test'] == 'S' and py:  # jamovi (R cor.test) kurali: bag yoksa kesin dagilim
+        py = (py[0], spearman_p_r(py[0], n, len(set(x)) < n or len(set(y)) < n))
     k = '%s~%s' % (a, b)
-    R['r'] = kontrol(k + '.r', py[0] if py else None, bul_tam(H, 'Correlations', a, b, lab), 5e-4)
-    R['p'] = kontrol(k + '.p', py[1] if py else None, bul_tam(H, 'Correlations', a, b, 'Sig. (2-tailed)'), 1e-3)
-    nn = kontrol(k + '.n', float(n), bul_tam(H, 'Correlations', a, b, 'N'), 0.5)
+    R['r'] = kontrol(k + '.r', py[0] if py else None, kor_deger(a, b, R['test'], 'r'), 5e-4)
+    R['p'] = kontrol(k + '.p', py[1] if py else None, kor_deger(a, b, R['test'], 'p'), 1e-3)
+    nn = kontrol(k + '.n', float(n), kor_deger(a, b, R['test'], 'n'), 0.5)
     R['n'] = int(round(nn)) if nn is not None else n
     CIFT.append(R)
 ph = holm([R['p'] if R['test'] else None for R in CIFT])
 for R, h in zip(CIFT, ph): R['p_holm'] = h
 kotu = sum(1 for x in UYUM if x[3] != 'OK')
+if JAMOVI and any(x[3] == 'JAMOVI_YOK' for x in UYUM):
+    hata_ = ['%s: %s' % (k_, v_['hata']) for k_, v_ in list(J['sw'].items()) + list(J['ciftler'].items()) if isinstance(v_, dict) and 'hata' in v_]
+    print('DURDURULDU: jamovi ciktisinda beklenen deger(ler) yok (dogrulama uyumsuzlugu degil, motor sorunu): ' +
+          ', '.join(x[0] for x in UYUM if x[3] == 'JAMOVI_YOK') + ('; jamovi hatalari: ' + '; '.join(hata_) if hata_ else '')); sys.exit(2)
 
 # ---------------- tablo ----------------
 def fp(p): return '–' if p is None else ('<0.001' if p < 0.001 else '%.3f' % p)
@@ -211,6 +262,12 @@ hesapsiz = [R for R in CIFT if not R['gecerli']]
 if hesapsiz:
     NOT.append('Korelasyonu hesaplanamayan çiftler: %s.' % ', '.join('%s (%s)' % (R['etiket'], R['neden']) for R in hesapsiz))
 GN = []
+if JAMOVI:
+    GN.append('Analizler jamovi %s ile yapılmıştır (jmv %s, R %s).' % (motor.surum().get('jamovi'), J['motor']['jmv'], J['motor']['R']))
+    if any(R['test'] == 'S' for R in CIFT):
+        GN.append('Spearman p değerleri jamovi kuralıyla hesaplanmıştır: çiftte bağlı değer yoksa kesin dağılımdan (n≤9 tam sayım, '
+                  'daha büyük n\'de Edgeworth yaklaşımı), bağlı değer varsa t yaklaşımıyla. SPSS her zaman t yaklaşımını kullandığı için '
+                  'özellikle küçük örneklemde p değeri SPSS\'ten farklı olabilir; katsayılar aynıdır.')
 nler = [SW[v]['n'] for v in DEG if SW[v]['W'] is not None]
 if nler and min(nler) < 30:
     GN.append('Dikkat: en küçük değişken n=%d. Küçük örneklemlerde Shapiro-Wilk testinin normallikten sapmayı yakalama gücü '
@@ -218,7 +275,7 @@ if nler and min(nler) < 30:
 mh = sum(1 for R in CIFT if R['p'] is not None)
 if mh > 1:
     kayip = [R['etiket'] for R in CIFT if R['p'] is not None and R['p'] < ALFA and R['p_holm'] >= ALFA]
-    s_ = ("Çoklu karşılaştırma: tablodaki p değerleri SPSS'in verdiği, düzeltilmemiş p değerleridir. %d değişken çifti test "
+    s_ = ("Çoklu karşılaştırma: tablodaki p değerleri " + ("jamovi'nin" if JAMOVI else "SPSS'in") + " verdiği, düzeltilmemiş p değerleridir. %d değişken çifti test "
           "edildiği için en az bir yanlış pozitif sonuç olasılığı tek bir teste göre yüksektir; Holm (1979) yöntemiyle "
           "düzeltilmiş p değerleri korelasyon.json dosyasında (p_holm) yer alır. " % mh)
     s_ += ('Holm düzeltmesinden sonra anlamlılığını yitiren: ' + ', '.join(kayip) + '.') if kayip else \
@@ -226,7 +283,7 @@ if mh > 1:
     GN.append(s_)
 GN.append('Korelasyon iki değişken arasındaki doğrusal (Pearson) ya da monoton (Spearman) ilişkinin gücünü gösterir; neden-sonuç ilişkisi göstermez.')
 if DOGRULA:
-    GN.append("Doğrulama: tablodaki tüm istatistikler Python'da ve SPSS'te birbirinden bağımsız hesaplanmış, %d/%d değer uyumlu bulunmuştur."
+    GN.append("Doğrulama: tablodaki tüm istatistikler Python'da ve " + ("jamovi'de" if JAMOVI else "SPSS'te") + " birbirinden bağımsız hesaplanmış, %d/%d değer uyumlu bulunmuştur."
               % (len(UYUM) - kotu, len(UYUM)))
 else:
     s_ = 'Kaynak: korelasyon katsayıları, p değerleri, n ve Shapiro-Wilk sonuçları SPSS çıktısından alınmıştır.'
@@ -245,16 +302,18 @@ elif os.path.exists(tf):
 sonuc = {'esik_n': ESIK_N, 'alfa': ALFA, 'normallik': SW,
          'ciftler': [{k: R.get(k) for k in ('a', 'b', 'etiket', 'n', 'test', 'r', 'p', 'p_holm', 'neden')} for R in CIFT],
          'arastirmaci_notu': NOT + GN, 'tablo_alti': ALT,
-         'kip': 'dogrula' if DOGRULA else 'spss', 'python_yedek': YEDEK,
+         'kip': 'jamovi' if JAMOVI else ('dogrula' if DOGRULA else 'spss'), 'python_yedek': YEDEK,
          # sacilim grafigi icin: analiz edilen degerler (degisken basina, olgu sirasiyla; eksik None).
          # Sekil cift bazinda suzer ve n'yi tablodaki n ile denetler. Bu dosya sonuc/ klasorune kopyalanmaz.
          'veri_surum': 1, 'etiketler': {v: et(v) for v in DEG}, 'veri': {v: kol[v] for v in DEG},
-         'dogrulama': [{'ne': n_, 'python': p_, 'spss': s_, 'durum': d_} for n_, p_, s_, d_ in UYUM]}
+         'dogrulama': [{'ne': n_, 'python': p_, ('jamovi' if JAMOVI else 'spss'): s_, 'durum': d_} for n_, p_, s_, d_ in UYUM]}
+if JAMOVI:
+    sonuc['motor'] = dict(J['motor'], jamovi=motor.surum().get('jamovi'))
 json.dump(sonuc, io.open(os.path.join(out, 'korelasyon.json'), 'w', encoding='utf-8'), ensure_ascii=False, indent=1, default=str)
 print(metin)
 if DOGRULA:
     for n_, p_, s_, d_ in UYUM:
-        if d_ != 'OK': print('%-10s %-30s py=%s spss=%s' % (d_, n_, p_, s_))
+        if d_ != 'OK': print('%-10s %-30s py=%s %s=%s' % (d_, n_, p_, 'jamovi' if JAMOVI else 'spss', s_))
     print('dogrulama: %d/%d OK' % (len(UYUM) - kotu, len(UYUM)))
 else:
     print('dogrulama: kapali (SPSS degerleri kullanildi; bagimsiz Python kontrolu icin --dogrula)')

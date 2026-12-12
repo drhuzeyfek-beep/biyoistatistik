@@ -59,6 +59,13 @@ DIL = {
 }
 
 
+def ceyrek_tanim(metin, kayit):
+    # jamovi kaydinda ceyreklikler R type 7 ile (tablolarla ayni); aciklama metni buna gore
+    if (kayit or {}).get('kip') == 'jamovi':
+        return metin.replace('(SPSS HAVERAGE)', '(jamovi, R type 7)')
+    return metin
+
+
 def hata(m, kod=2):
     print('HATA: ' + m)
     sys.exit(kod)
@@ -240,7 +247,7 @@ def kutu_sekli(A):
             baslik = D['kutu_bas'] % (V['baslik'], (gb + ' grubuna') if A.dil == 'tr' else gb)
         else:
             baslik = D['kutu_bas_tek'] % V['baslik']
-        ac = [D['kutu_ac'] + (D['kutu_nokta'] if A.noktalar else ''), D['kutu_kis']]
+        ac = [ceyrek_tanim(D['kutu_ac'], K) + (D['kutu_nokta'] if A.noktalar else ''), D['kutu_kis']]
         ac = [ac_bicim(x, A) for x in ac]
         if A.ondalik == 'nokta' and A.dil == 'tr':
             ac = [x.replace('1,5', '1.5') for x in ac]
@@ -732,7 +739,7 @@ def profil_sekli(A):
     Z = J['zamanlar']
     K = len(Z)
     tf = os.path.join(kl, 'tablo.md')
-    hucre = lambda R: [('%.2f ± %.2f' % (z['ort'], z['ss'])) if R['test'] in PARAMETRIK else ('%.2f (%.2f–%.2f)' % (z['med'], z['q1'], z['q3'])) for z in R['ozet']]
+    hucre = lambda R: [('%.2f ± %.2f' % (z['ort'], z['ss'])) if R['test'] in PARAMETRIK else (('%.2f (%.2f–%.2f)' % (z['med'], z['q1'], z['q3'])) if z.get('q1') is not None else '%.2f (–)' % z['med']) for z in R['ozet']]
     tablo_denetle(tf, ['| %s | %d | %s |' % (R['ad'], R['n'], ' | '.join(hucre(R))) for R in OL])
     od = A.ondalik if A.dil == 'tr' else 'nokta'
     tr = A.dil == 'tr'
@@ -740,8 +747,9 @@ def profil_sekli(A):
         par = R['test'] in PARAMETRIK
         # tablodaki yuvarlanmis degerler degil, tablonun uretildigi kayit degerleri cizilir (tablo_denetle ayni oldugunu gosterdi)
         mer = [z['ort'] if par else z['med'] for z in R['ozet']]
-        alt = [z['ort'] - z['ss'] if par else z['q1'] for z in R['ozet']]
-        ust_ = [z['ort'] + z['ss'] if par else z['q3'] for z in R['ozet']]
+        # jamovi kipinde n<3 olcumde ceyreklik yok: yalniz medyan cizilir
+        alt = [z['ort'] - z['ss'] if par else (z['q1'] if z.get('q1') is not None else z['med']) for z in R['ozet']]
+        ust_ = [z['ort'] + z['ss'] if par else (z['q3'] if z.get('q3') is not None else z['med']) for z in R['ozet']]
         D = None
         if A.bireysel:
             D = R.get('degerler')
@@ -777,13 +785,13 @@ def profil_sekli(A):
         if tr:
             baslik = '%s değerlerinin zamana göre değişimi' % R['ad']
             ac = [('Dolu daireler ortalamayı, dikey çizgiler ± standart sapmayı gösterir.' if par else
-                   'İçi boş daireler medyanı, dikey çizgiler birinci ve üçüncü çeyrekliği (Ç1–Ç3) gösterir; çeyreklikler tablolarla aynı tanımla (SPSS HAVERAGE) hesaplanmıştır.')
+                   ceyrek_tanim('İçi boş daireler medyanı, dikey çizgiler birinci ve üçüncü çeyrekliği (Ç1–Ç3) gösterir; çeyreklikler tablolarla aynı tanımla (SPSS HAVERAGE) hesaplanmıştır.', J))
                   + ' Değerler tüm zamanlarda verisi tam olan %d hastadan hesaplanmış olup tablodaki değerlerle aynıdır.' % R['n']
                   + (' İnce gri çizgiler tek tek hastaların ölçümlerini birleştirir.' if D else '')]
         else:
             baslik = 'Change in %s over time' % R['ad']
             ac = [('Filled circles indicate means and vertical lines ± standard deviation.' if par else
-                   'Open circles indicate medians and vertical lines the first and third quartiles (Q1–Q3); quartiles were calculated with the same definition as in the tables (SPSS HAVERAGE).')
+                   ceyrek_tanim('Open circles indicate medians and vertical lines the first and third quartiles (Q1–Q3); quartiles were calculated with the same definition as in the tables (SPSS HAVERAGE).', J))
                   + ' Values were calculated from the %d patients with complete data at all time points and match the table.' % R['n']
                   + (' Thin grey lines connect the measurements of individual patients.' if D else '')]
         bitir_cok(sek, kl, (A.ad or 'sekil_profil') + '_' + dosya_adi(R['ad']), '%s %d.' % (DIL[A.dil]['sekil'], A.no + oi), baslik + '.', ac, G, A)

@@ -2,12 +2,17 @@
 
 SPSS ile tıbbi veri analizi için skill paketi. Her adım kayıt bırakır. Tablolardaki sayılar SPSS çıktısından alınır; istenirse (`--dogrula`) her değer Python'da SPSS'ten bağımsız olarak yeniden hesaplanıp karşılaştırılır ve tek bir uyumsuzlukta yayın tablosu yazılmaz.
 
+İlk kez kullanacaksanız önce `KULLANIM_KILAVUZU.txt` dosyasını okuyun (Not Defteri'nde açılır; kurulum, veri hazırlığı, adım adım kullanım, çıktılar, SPSS/jamovi farkları).
+
 Veriye dokunan her iş (okuma, sayma, temizleme, analiz) yalnızca eklentinin betikleriyle yapılır; asistan veri için kendi kodunu yazmaz. Veriye dokunmayan işlerde (açıklama, yöntem metni, hipotez cümlesi) serbesttir.
 
 ## Gereksinimler
 - Windows, IBM SPSS Statistics 25 veya üstü (Python entegrasyonu ile birlikte); ROC analizi için 26 veya üstü (`ROC ANALYSIS` komutu); sağkalım analizi için SPSS Advanced Statistics modülü (`KM`, `COXREG`)
 - Şekiller (PNG/TIFF) Windows'ta hazır gelen PowerShell ve System.Drawing ile çizilir; ek kurulum gerekmez. PowerShell çalışmazsa SVG yine yazılır.
 - SPSS farklı bir yerde kuruluysa `SPSS_PYTHON` ortam değişkenine `...\Statistics\<sürüm>\Python3\python.exe` yolunu yazın.
+
+### Deneysel: SPSS olmadan (jamovi motoru)
+SPSS'i olmayan kullanıcı için ücretsiz [jamovi](https://www.jamovi.org) (2.7 ile denendi) kurulduktan sonra `plugins/biyoistatistik/ortak/motor_kur.sh` bir kez çalıştırılır: jamovi'nin içindeki R ve Python kullanıcı klasörüne kopyalanır (yaklaşık 300 MB, internet ve paket kurulumu gerekmez). Bu sürümde jamovi motoruyla **veri temizleme, tanımlayıcı istatistikler, iki grup ve çok grup karşılaştırması, korelasyon, regresyon, lojistik regresyon, eşleştirilmiş ölçümler, kutu grafiği, ROC analizi, sağkalım analizi ve şekiller** yapılabilir, yani akışın tamamı SPSS'siz yürür. Bilgisayarda SPSS ve jamovi ikisi de varsa temizleme adımında hangisinin kullanılacağı sorulur; tablodaki her değer jamovi'den alınır ve Python'da bağımsız olarak yeniden hesaplanır. Çeyreklik tanımı, Mann-Whitney ve Wilcoxon p, etki büyüklüğü ve Friedman sonrası ikili karşılaştırma jamovi kuralıyladır; lojistikte Hosmer-Lemeshow verilmez; ROC'ta DeLong değerleri (AUC'nin GA'sı, p, karşılaştırmalar) yalnız Python'la hesaplanır; sağkalımda medyanın GA'sı R yöntemiyle (Brookmeyer-Crowley) verilir. Bunların hepsi tablo notunda yazar.
 
 ## Kurulum
 Claude Code oturumunda:

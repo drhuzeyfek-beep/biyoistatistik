@@ -58,6 +58,38 @@ def medyan(tablo, kural='<='):
     return None
 
 
+
+# ---- R survival (jamovi) kurali: medyan ve %95 GA ----
+# survival 3.8 print/summary(survfit)$table (survmean icindeki minmin): medyan, S'nin 0.5'e (tolerans sqrt(eps)) inip
+# altinda kaldigi ilk zaman; S tam 0.5'e esitse ve sonra daha da dusuyorsa o zaman ile S'nin 0.5'in altina indigi ilk
+# zamanin ortasi. GA: log(-log) guven bantlarina (alt ve ust S) ayni kural (Brookmeyer-Crowley turu). Ulasilmayan sinir None.
+R_TOL = math.sqrt(2.220446049250313e-16)
+
+
+def _minmin(y, x):
+    k = [(a, b) for a, b in zip(x, y) if b is not None and b < 0.5 + R_TOL]
+    if not k:
+        return None
+    if abs(k[0][1] - 0.5) < R_TOL:
+        alt = [a for a, b in k if b < k[0][1]]
+        if alt:
+            return (k[0][0] + alt[0]) / 2.0
+    return k[0][0]
+
+
+def medyan_r(tablo):
+    """km() tablosundan R kuraliyla (medyan, GA alt, GA ust)."""
+    x = [r['t'] for r in tablo]
+    alt, ust = [], []
+    for r in tablo:
+        if r['S'] >= 1.0 or r['S'] <= 0.0:
+            a = u = None
+        else:
+            a, u = loglog_ga(r['S'], r['se'])
+        alt.append(a); ust.append(u)
+    return _minmin([r['S'] for r in tablo], x), _minmin(alt, x), _minmin(ust, x)
+
+
 def medyan_se(tablo, med):
     """SPSS KM medyan standart hatasi: se(S(med)) / f(med), f yerel yogunluk tahmini
     (S'nin 0.5+0.05 ve 0.5-0.05 seviyelerini gectigi zamanlar arasindaki egim). Tanimsizsa None.

@@ -21,14 +21,15 @@ Argümanlar: $ARGUMENTS (ilk kelime veri adı, ikinci kelime varsa virgülle ayr
 
 ## Adımlar
 1. Veri adı `<ad>` verilmemişse `${CLAUDE_PROJECT_DIR}/analiz/` altındaki klasörleri listele ve sor. Gerekli dosyalar:
-   - `analiz/<ad>/_calisma/temiz/temiz.sav`: yoksa önce `/biyoistatistik:veri-temizle` çalıştırılmalı. Bunu söyle ve dur.
+   - `analiz/<ad>/_calisma/temiz/temiz.sav` (SPSS) ya da `temiz.csv` (jamovi motoru): hangisi varsa komutta o yazılır. İkisi de yoksa önce `/biyoistatistik:veri-temizle` çalıştırılmalı. Bunu söyle ve dur.
+   - jamovi motorunda değerler jamovi'den alınır ve her zaman Python'la doğrulanır (`--dogrula` gerekmez). Test seçimi aynıdır; Spearman p jamovi kuralıyladır (bağlı değer yoksa kesin dağılım, varsa t yaklaşımı), küçük örneklemde SPSS'ten farklı olabilir; tablo notunda yazar.
    - `analiz/<ad>/_calisma/kontrol/plan.json`: yoksa önce `/biyoistatistik:veri-kontrol` çalıştırılmalı. Bunu söyle ve dur.
 2. Değişkenler:
    - Liste verildiyse `plan.json` içinde her birinin `tip` alanı `sayisal` olmalı; değilse bunu söyle ve sor.
    - Verilmediyse `plan.json` içindeki sayısal değişkenleri (`spss_ad` ve `baslik`) listele; hepsinin mi, yoksa bir alt kümenin mi kullanılacağını sor.
 3. Çıktı klasörü: tüm sayısal değişkenler kullanılıyorsa `analiz/<ad>/_calisma/korelasyon/tum`, liste verildiyse `analiz/<ad>/_calisma/korelasyon/<v1_v2_...>` (değişken adları alt çizgiyle). Çalıştır (liste yoksa `--degiskenler` verme):
    ```bash
-   "${CLAUDE_PLUGIN_ROOT}/ortak/spss_py.sh" "${CLAUDE_PLUGIN_ROOT}/ortak/korelasyon.py" "${CLAUDE_PROJECT_DIR}/analiz/<ad>/_calisma/temiz/temiz.sav" "${CLAUDE_PROJECT_DIR}/analiz/<ad>/_calisma/kontrol/plan.json" "<cikti klasoru>" [--degiskenler v1,v2,v3]
+   "${CLAUDE_PLUGIN_ROOT}/ortak/spss_py.sh" "${CLAUDE_PLUGIN_ROOT}/ortak/korelasyon.py" "${CLAUDE_PROJECT_DIR}/analiz/<ad>/_calisma/temiz/temiz.sav|temiz.csv" "${CLAUDE_PROJECT_DIR}/analiz/<ad>/_calisma/kontrol/plan.json" "<cikti klasoru>" [--degiskenler v1,v2,v3]
    ```
    - Çıkış `0`: Adım 4'e geç.
    - Çıkış `1`: Uyumsuzluk var, `tablo.md` yazılmadı. `UYUMSUZ` / `SPSS_YOK` / `PY_YOK` satırlarını ve `dogrulama:` satırını olduğu gibi göster, dur.
