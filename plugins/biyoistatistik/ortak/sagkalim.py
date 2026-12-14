@@ -29,10 +29,11 @@ ap.add_argument('--grup'); ap.add_argument('--cox'); ap.add_argument('--zamanlar
 ap.add_argument('--dogrula', action='store_true')
 A = ap.parse_args()
 DOGRULA = A.dogrula
+ISTENDI = DOGRULA  # --dogrula verildi mi
 sav, out = os.path.abspath(A.sav), os.path.abspath(A.cikti)
 JAMOVI = motor.jamovi_mi(sav)
 if JAMOVI:
-    DOGRULA = True  # jamovi kipinde her deger her zaman Python'la karsilastirilir
+    DOGRULA = True  # jamovi: degerler hep karsilastirma yolundan gecer (eksik deger denetimi); uyum yalniz --dogrula ile degerlendirilir
     sys.stdout.reconfigure(encoding='utf-8')
 plan = json.load(io.open(A.plan, encoding='utf-8'))
 PD = {d['spss_ad']: d for d in plan['degiskenler']}
@@ -486,6 +487,7 @@ def f2(x): return '–' if x is None or x != x else '%.2f' % x
 def f3(x): return '–' if x is None or x != x else ('%.3f' % x).replace('-0.000', '0.000')
 def fz(x): return ('%.2f' % x).rstrip('0').rstrip('.') if x is not None else '–'
 def yuzde(x): return '%.1f' % (100 * x)
+if JAMOVI and not ISTENDI: UYUM[:] = [u for u in UYUM if u[3] == 'JAMOVI_YOK']
 kotu = sum(1 for u in UYUM if u[3] != 'OK')
 BIRIM = bas(A.sure)
 bas1 = [bas(GR) if GR else 'Grup', 'n', 'Olay, n (%)', 'Medyan sağkalım (%95 GA)'] + ['Sağkalım t=%s, %% (%%95 GA)' % fz(z) for z in ZAM] + (['p'] if GR else [])
@@ -553,8 +555,9 @@ if JAMOVI:
     GN.append('Medyan sağkalım R survival paketinin kuralıyla verilmiştir: sağkalım olasılığının 0.5 ya da altına indiği ilk zaman; '
               'olasılık tam 0.5 ise bu zaman ile olasılığın 0.5\'in altına indiği ilk zamanın ortalaması (SPSS bu durumda ilk zamanı verir). '
               '%95 GA güven bantlarından (Brookmeyer-Crowley) hesaplandığı için SPSS\'in medyan ± 1.96 × SH aralığından farklıdır ve simetrik olmayabilir.')
-    GN.append("Doğrulama: tablodaki tüm istatistikler Python'da ve jamovi'de (R, survival) birbirinden bağımsız hesaplanmış, %d/%d değer uyumlu bulunmuştur." % (len(UYUM) - kotu, len(UYUM)))
-elif DOGRULA:
+    if ISTENDI: GN.append("Doğrulama: tablodaki tüm istatistikler Python'da ve jamovi'de (R, survival) birbirinden bağımsız hesaplanmış, %d/%d değer uyumlu bulunmuştur." % (len(UYUM) - kotu, len(UYUM)))
+    else: GN.append("Kaynak: sayılar jamovi'deki R (survival paketi) çıktısından alınmıştır.")
+elif ISTENDI:
     GN.append("Doğrulama: tablodaki tüm istatistikler Python'da ve SPSS'te birbirinden bağımsız hesaplanmış, %d/%d değer uyumlu bulunmuştur." % (len(UYUM) - kotu, len(UYUM)))
 else:
     s_ = "Kaynak: sayılar SPSS KM%s çıktısından alınmıştır; belirli zamanlardaki sağkalımın güven aralığı SPSS'in sağkalım ve standart hata değerlerinden hesaplanmıştır." % (' ve COXREG' if COXR else '')
@@ -581,12 +584,12 @@ if COXR:
 elif os.path.exists(os.path.join(out, 'cox.json')):
     os.remove(os.path.join(out, 'cox.json'))
 print(metin)
-if DOGRULA:
+if ISTENDI:
     for n_, p_, s_, d_ in UYUM:
         if d_ != 'OK': print('%-10s %-34s py=%s ' % (d_, n_, p_) + ('jamovi' if JAMOVI else 'spss') + '=%s' % (s_,))
     print('dogrulama: %d/%d OK' % (len(UYUM) - kotu, len(UYUM)))
 else:
-    print('dogrulama: kapali (SPSS degerleri kullanildi; bagimsiz Python kontrolu icin --dogrula)')
+    print('dogrulama: kapali (%s degerleri kullanildi; bagimsiz Python kontrolu icin --dogrula)' % ('jamovi' if JAMOVI else 'SPSS'))
     if YEDEK: print('SPSS ciktisinda bulunamayip Python ile doldurulan: ' + ', '.join(YEDEK))
 if JAMOVI and any(u[3] == 'JAMOVI_YOK' for u in UYUM):
     print('DURDURULDU: jamovi ciktisinda beklenen deger(ler) yok (dogrulama uyumsuzlugu degil, motor sorunu): '

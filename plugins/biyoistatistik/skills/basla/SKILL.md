@@ -24,7 +24,7 @@ Argüman: $ARGUMENTS
    4. `tablo-yorumla`: tek tablodan Bulgular metni ve Word dosyası. `bulgular`: araştırmacının seçtiği analizleri tek Bulgular belgesinde, sırayla tablo numarası vererek akademik dille birleştirir.
    5. `yontem`: yapılan analizlerin kayıtlarından makalenin "İstatistiksel analiz" bölümü (Türkçe ve/veya İngilizce).
    6. `editor`: araştırmacının yazdığı makalenin tamamını editör / istatistik hakemi gözüyle değerlendirir; sayılar doğrulanmış tablolarla karşılaştırılır.
-   - Testi betik sabit kuralla seçer. Sayılar SPSS ya da jamovi çıktısından gelir ve Python'la bağımsız doğrulanır (SPSS'te `--dogrula` ile, jamovi'de her zaman). Veriyle ilgili hiçbir kararı asistan kendisi vermez.
+   - Testi betik sabit kuralla seçer. Sayılar SPSS ya da jamovi çıktısından gelir ; kullanıcı isterse Python'la bağımsız doğrulanır (iki motorda da `--dogrula` ile). Veriyle ilgili hiçbir kararı asistan kendisi vermez.
    - Sonuçlar `analiz/<ad>/sonuc/` klasöründe toplanır.
 2. **Veri dosyasını belirle.**
    - Argüman bir `.xlsx` dosyasıysa onu kullan.

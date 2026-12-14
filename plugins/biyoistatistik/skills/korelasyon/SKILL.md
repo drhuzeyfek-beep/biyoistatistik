@@ -22,7 +22,7 @@ Argümanlar: $ARGUMENTS (ilk kelime veri adı, ikinci kelime varsa virgülle ayr
 ## Adımlar
 1. Veri adı `<ad>` verilmemişse `${CLAUDE_PROJECT_DIR}/analiz/` altındaki klasörleri listele ve sor. Gerekli dosyalar:
    - `analiz/<ad>/_calisma/temiz/temiz.sav` (SPSS) ya da `temiz.csv` (jamovi motoru): hangisi varsa komutta o yazılır. İkisi de yoksa önce `/biyoistatistik:veri-temizle` çalıştırılmalı. Bunu söyle ve dur.
-   - jamovi motorunda değerler jamovi'den alınır ve her zaman Python'la doğrulanır (`--dogrula` gerekmez). Test seçimi aynıdır; Spearman p jamovi kuralıyladır (bağlı değer yoksa kesin dağılım, varsa t yaklaşımı), küçük örneklemde SPSS'ten farklı olabilir; tablo notunda yazar.
+   - jamovi motorunda değerler jamovi'den alınır; Python'la bağımsız kontrol SPSS'teki gibi yalnız kullanıcı isterse yapılır (`--dogrula`). Test seçimi aynıdır; Spearman p jamovi kuralıyladır (bağlı değer yoksa kesin dağılım, varsa t yaklaşımı), küçük örneklemde SPSS'ten farklı olabilir; tablo notunda yazar.
    - `analiz/<ad>/_calisma/kontrol/plan.json`: yoksa önce `/biyoistatistik:veri-kontrol` çalıştırılmalı. Bunu söyle ve dur.
 2. Değişkenler:
    - Liste verildiyse `plan.json` içinde her birinin `tip` alanı `sayisal` olmalı; değilse bunu söyle ve sor.

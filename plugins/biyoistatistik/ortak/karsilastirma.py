@@ -2,7 +2,7 @@
 # Iki grup karsilastirmasi: sayisal -> t (Student/Welch) + Mann-Whitney, kategorik -> ki-kare/Fisher.
 # Varsayilan: tablodaki degerler SPSS ciktisindan (OXML) alinir; SPSS'in vermedigi degerler Python'dan gelir.
 # --dogrula: her sayi Python'da bagimsiz hesaplanir ve SPSS ciktisiyla karsilastirilir (uyumsuzlukta tablo yazilmaz).
-# jamovi motoru (veri temiz.csv ise): degerler jamovi'den (jmv, ortak/jmv/kars.R) alinir ve HER ZAMAN Python'la
+# jamovi motoru (veri temiz.csv ise): degerler jamovi'den (jmv, ortak/jmv/kars.R) alinir ; --dogrula ile Python'la
 # karsilastirilir. jamovi'nin kurallari: ceyreklik R type 7, Mann-Whitney p R wilcox.test (n<50 ve bag yoksa kesin,
 # degilse sureklilik duzeltmeli), etki r_rb (rank-biserial); jamovi'nin vermedigi Hedges g ve r=|Z|/sqrt(N) yazilmaz.
 # Kullanim: spss_py.sh karsilastirma.py temiz.sav|temiz.csv plan.json cikti_klasoru [grup_degiskeni] [--dogrula]
@@ -15,6 +15,7 @@ from normallik import shapiro, pct  # Royston + HAVERAGE, yan etkisiz ortak modu
 ESIK_N = 10  # grup basina n bu degerin altindaysa normallige bakilmadan nonparametrik test
 
 DOGRULA = '--dogrula' in sys.argv[1:]
+ISTENDI = DOGRULA  # --dogrula verildi mi
 sys.argv = [sys.argv[0]] + [x for x in sys.argv[1:] if x != '--dogrula']
 sav, planf, out = [os.path.abspath(x) for x in sys.argv[1:4]]
 GRUP = sys.argv[4] if len(sys.argv) > 4 else None
@@ -23,7 +24,7 @@ import motor
 JAMOVI = motor.jamovi_mi(sav)
 MAD = 'jamovi' if JAMOVI else 'SPSS'
 if JAMOVI:
-    DOGRULA = True  # jamovi kipinde her deger her zaman Python'la karsilastirilir
+    DOGRULA = True  # jamovi: degerler hep karsilastirma yolundan gecer (eksik deger denetimi); uyum yalniz --dogrula ile degerlendirilir
 else:
     locale.setlocale(locale.LC_ALL, 'English_United States.1252')
     import spss
@@ -499,6 +500,7 @@ def ust(i): return str(i).translate(UST)
 def fp(p): return '–' if p is None else ('<0.001' if p < 0.001 else '%.3f' % p)
 def fpn(p): return 'p<0.001' if p < 0.001 else 'p=%.3f' % p
 G1, G2 = sonuc['gruplar']
+if JAMOVI and not ISTENDI: UYUM[:] = [u for u in UYUM if u[3] == 'JAMOVI_YOK']
 kotu = sum(1 for u in UYUM if u[3] != 'OK')
 
 def gerekce_say(R):
@@ -626,10 +628,10 @@ if mh > 1:
     s_ = "Çoklu karşılaştırma: tablodaki p değerleri %s verdiği, düzeltilmemiş p değerleridir. %d değişken test edildiği için en az bir yanlış pozitif sonuç olasılığı tek bir teste göre yüksektir; Holm (1979) yöntemiyle düzeltilmiş p değerleri karsilastirma.json dosyasında (p_holm) yer alır. " % ("jamovi'nin" if JAMOVI else "SPSS'in", mh)
     s_ += ('Holm düzeltmesinden sonra anlamlılığını yitiren: ' + ', '.join(kayip) + '.') if kayip else 'Holm düzeltmesinden sonra anlamlılık kararı değişen değişken yoktur.'
     GN.append(s_)
-if DOGRULA:
+if ISTENDI:
     GN.append("Doğrulama: tablodaki tüm istatistikler Python'da ve %s birbirinden bağımsız hesaplanmış, %d/%d değer uyumlu bulunmuştur." % ("jamovi'de" if JAMOVI else "SPSS'te", len(UYUM) - kotu, len(UYUM)))
 else:
-    s_ = 'Kaynak: test istatistikleri, p değerleri, etki büyüklükleri ve özet değerler SPSS çıktısından alınmıştır; kategorik frekanslar ve beklenen değerler veri dosyasından sayılmıştır.'
+    s_ = 'Kaynak: test istatistikleri, p değerleri, etki büyüklükleri ve özet değerler %s çıktısından alınmıştır; kategorik frekanslar ve beklenen değerler veri dosyasından sayılmıştır.' % ('jamovi' if JAMOVI else 'SPSS')
     if YEDEK:
         s_ += " SPSS çıktısında bulunamayan %d değer Python ile hesaplanmıştır: %s." % (len(YEDEK), ', '.join(YEDEK))
     GN.append(s_)
@@ -649,12 +651,12 @@ sonuc['python_yedek'] = YEDEK
 sonuc['dogrulama'] = [{'ne': n, 'python': p, 'spss': s, 'durum': d} for n, p, s, d in UYUM]
 json.dump(sonuc, io.open(os.path.join(out, 'karsilastirma.json'), 'w', encoding='utf-8'), ensure_ascii=False, indent=1, default=str)
 print(metin)
-if DOGRULA:
+if ISTENDI:
     for n, p, s, d in UYUM:
         if d != 'OK': print('%-10s %-22s py=%s %s=%s' % (d, n, p, MAD.lower(), s))
     print('dogrulama: %d/%d OK' % (len(UYUM) - kotu, len(UYUM)))
 else:
-    print('dogrulama: kapali (SPSS degerleri kullanildi; bagimsiz Python kontrolu icin --dogrula)')
+    print('dogrulama: kapali (%s degerleri kullanildi; bagimsiz Python kontrolu icin --dogrula)' % ('jamovi' if JAMOVI else 'SPSS'))
     if YEDEK: print('SPSS ciktisinda bulunamayip Python ile doldurulan: ' + ', '.join(YEDEK))
 if kotu: print('DURDURULDU: uyumsuzluk var, tablo.md yazilmadi')
 if any(u[3] == 'JAMOVI_YOK' for u in UYUM):

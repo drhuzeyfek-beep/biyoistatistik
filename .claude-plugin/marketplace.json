@@ -8,8 +8,8 @@
     {
       "name": "biyoistatistik",
       "source": "./plugins/biyoistatistik",
-      "description": "Hipotez ve analiz planı; SPSS ile doğrulanmış veri kontrolü, temizleme, tanımlayıcı istatistik, grup karşılaştırması, korelasyon, regresyon, lojistik regresyon, eşleştirilmiş / tekrarlı ölçüm testleri, ROC analizi, sağkalım analizi (Kaplan-Meier, log-rank, Cox), makale şekilleri, tablo, Bulgular ve yöntem metni",
-      "version": "0.13.0"
+      "description": "Hipotez ve analiz planı; SPSS ya da jamovi ile veri kontrolü, temizleme, tanımlayıcı istatistik, grup karşılaştırması, korelasyon, regresyon, lojistik regresyon, eşleştirilmiş / tekrarlı ölçüm testleri, ROC analizi, sağkalım analizi (Kaplan-Meier, log-rank, Cox), makale şekilleri, tablo, Bulgular ve yöntem metni, makale değerlendirmesi",
+      "version": "0.13.1"
     }
   ]
 }

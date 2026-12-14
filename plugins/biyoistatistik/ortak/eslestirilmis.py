@@ -29,9 +29,10 @@ ap.add_argument('--uzun'); ap.add_argument('--degiskenler')
 ap.add_argument('--dogrula', action='store_true')
 A = ap.parse_args()
 DOGRULA = A.dogrula
+ISTENDI = DOGRULA  # --dogrula verildi mi
 sav, out = os.path.abspath(A.sav), os.path.abspath(A.cikti)
 JAMOVI = motor.jamovi_mi(sav)
-if JAMOVI: DOGRULA = True  # jamovi kipinde her deger her zaman Python'la karsilastirilir
+if JAMOVI: DOGRULA = True  # jamovi: degerler hep karsilastirma yolundan gecer (eksik deger denetimi); uyum yalniz --dogrula ile degerlendirilir
 plan = json.load(io.open(A.plan, encoding='utf-8'))
 PD = {d['spss_ad']: d for d in plan['degiskenler']}
 
@@ -604,6 +605,7 @@ UST = str.maketrans('0123456789', '⁰¹²³⁴⁵⁶⁷⁸⁹')
 def fp(p): return '–' if p is None or p != p else ('<0.001' if p < 0.001 else '%.3f' % p)
 def fpn(p): return 'p<0.001' if p < 0.001 else 'p=%.3f' % p
 def ga(v, a, u, f='%.2f'): return (f + ' (' + f + '–' + f + ')') % (v, a, u)
+if JAMOVI and not ISTENDI: UYUM[:] = [u for u in UYUM if u[3] == 'JAMOVI_YOK']
 kotu = sum(1 for u in UYUM if u[3] != 'OK')
 OL = sonuc['olcumler']
 for R, ph in zip(OL, holm([R['p_secilen'] for R in OL])): R['p_holm'] = ph
@@ -690,7 +692,7 @@ GN = [(('Analizler jamovi %s ile yapılmıştır (jmv %s, R %s). Çeyreklikler j
 if JAMOVI and K > 2 and any(R['test'] == 'Friedman' for R in OL):
     GN.append("Friedman sonrası ikili karşılaştırma jamovi'nin yöntemiyle (Durbin-Conover) yapılmıştır; jamovi düzeltmesiz p verir, tablodaki karar Bonferroni düzeltmeli p (düzeltmesiz p × çift sayısı) ile verilmiştir. SPSS kipinde bu karşılaştırma Dunn yöntemiyledir.")
 if JAMOVI and any(R['test'] == 'Cochran Q' for R in OL):
-    GN.append("Cochran Q sonrası ikili karşılaştırma jamovi'de bulunmadığı için her zaman çifti kesin McNemar testiyle karşılaştırılmış, Bonferroni düzeltmesi uygulanmıştır (iki hesapla doğrulandı). SPSS kipinde bu karşılaştırma SPSS'in Cochran ikili yöntemiyledir.")
+    GN.append("Cochran Q sonrası ikili karşılaştırma jamovi'de bulunmadığı için her zaman çifti kesin McNemar testiyle karşılaştırılmış, Bonferroni düzeltmesi uygulanmıştır%s. SPSS kipinde bu karşılaştırma SPSS'in Cochran ikili yöntemiyledir." % (' (iki hesapla doğrulandı)' if ISTENDI else ''))
 if K > 2:
     GN.append('Anlamlı ikili farklar: yalnızca genel test p<0.05 olduğunda verilmiştir; Bonferroni düzeltmeli p<0.05 ölçüt alınmıştır. "yok": hiçbir çift anlamlı değil; "–": genel test anlamlı olmadığı için ikili karşılaştırma yorumlanmadı.')
 if 'Wilcoxon' in tl and JAMOVI:
@@ -709,10 +711,10 @@ if mh > 1:
     GN.append(s_)
 if BICIM == 'uzun':
     GN.append('Veri uzun biçimdedir (her hasta-zaman bir satır); analiz için hasta başına tek satıra çevrilmiştir (' + ('Python ve R ayrı ayrı' if JAMOVI else 'SPSS CASESTOVARS') + '). Hasta sayısı: %d. Zaman sırası araştırmacının belirttiği gibidir: %s.' % (N_SATIR, ' → '.join(ZAMAN)))
-if DOGRULA:
+if ISTENDI:
     GN.append("Doğrulama: tablodaki tüm istatistikler Python'da ve " + ("jamovi'de" if JAMOVI else "SPSS'te") + " birbirinden bağımsız hesaplanmış, %d/%d değer uyumlu bulunmuştur." % (len(UYUM) - kotu, len(UYUM)))
 else:
-    s_ = 'Kaynak: test istatistikleri, p değerleri, etki büyüklükleri ve özet değerler SPSS çıktısından alınmıştır; kategorik frekanslar veri dosyasından sayılmıştır.'
+    s_ = 'Kaynak: test istatistikleri, p değerleri, etki büyüklükleri ve özet değerler %s çıktısından alınmıştır; kategorik frekanslar veri dosyasından sayılmıştır.' % ('jamovi' if JAMOVI else 'SPSS')
     if YEDEK: s_ += ' SPSS çıktısında bulunamayan %d değer Python ile hesaplanmıştır: %s.' % (len(YEDEK), ', '.join(YEDEK))
     GN.append(s_)
 NOTLAR = ['> **Araştırmacıya not** (yalnızca yorum içindir; son tabloya geçerken bu bölümü silin)', '>'] + ['> - ' + x_ for x_ in NOT + GN]
@@ -738,12 +740,12 @@ def jsonla(o):
 
 json.dump(jsonla(sonuc), io.open(os.path.join(out, 'eslestirilmis.json'), 'w', encoding='utf-8'), ensure_ascii=False, indent=1, default=str)
 print(metin)
-if DOGRULA:
+if ISTENDI:
     for n_, p_, s_, d_ in UYUM:
         if d_ != 'OK': print('%-10s %-28s py=%s ' % (d_, n_, p_) + ('jamovi' if JAMOVI else 'spss') + '=%s' % (s_,))
     print('dogrulama: %d/%d OK' % (len(UYUM) - kotu, len(UYUM)))
 else:
-    print('dogrulama: kapali (SPSS degerleri kullanildi; bagimsiz Python kontrolu icin --dogrula)')
+    print('dogrulama: kapali (%s degerleri kullanildi; bagimsiz Python kontrolu icin --dogrula)' % ('jamovi' if JAMOVI else 'SPSS'))
     if YEDEK: print('SPSS ciktisinda bulunamayip Python ile doldurulan: ' + ', '.join(YEDEK))
 if JAMOVI and any(u[3] == 'JAMOVI_YOK' for u in UYUM):
     print('DURDURULDU: jamovi ciktisinda beklenen deger(ler) yok (dogrulama uyumsuzlugu degil, motor sorunu): '

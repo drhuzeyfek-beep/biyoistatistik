@@ -1,10 +1,10 @@
 {
   "name": "biyoistatistik",
   "displayName": "Biyoistatistik",
-  "version": "0.13.0",
-  "description": "SPSS ile hipotez ve analiz planı, veri kontrolü, veri temizleme, tanımlayıcı istatistik, grup karşılaştırması (iki ve çok grup), korelasyon, çoklu doğrusal ve ikili lojistik regresyon, eşleştirilmiş / tekrarlı ölçüm karşılaştırması, ROC analizi, sağkalım analizi (Kaplan-Meier, log-rank, Cox), makale şekilleri (ROC eğrisi, kutu grafiği, Kaplan-Meier eğrileri, OR/HR orman grafiği; 600 dpi PNG/TIFF, SVG, Word), Word/Excel tablo hazırlama, Bulgular metni ve İstatistiksel analiz (yöntem) metni. Her adım sabit kurallıdır, istenirse SPSS'ten bağımsız Python hesabıyla doğrulanır ve kayıt altına alınır.",
+  "version": "0.13.1",
+  "description": "SPSS ya da jamovi ile hipotez ve analiz planı, veri kontrolü, veri temizleme, tanımlayıcı istatistik, grup karşılaştırması (iki ve çok grup), korelasyon, çoklu doğrusal ve ikili lojistik regresyon, eşleştirilmiş / tekrarlı ölçüm karşılaştırması, ROC analizi, sağkalım analizi (Kaplan-Meier, log-rank, Cox), makale şekilleri (ROC eğrisi, kutu grafiği, Kaplan-Meier eğrileri, OR/HR orman grafiği; 600 dpi PNG/TIFF, SVG, Word), Word/Excel tablo hazırlama, Bulgular metni, İstatistiksel analiz (yöntem) metni ve makale değerlendirmesi. Her adım sabit kurallıdır, istenirse bağımsız Python hesabıyla doğrulanır ve kayıt altına alınır.",
   "author": {
     "name": "drhuz"
   },
-  "keywords": ["biyoistatistik", "spss", "tip", "veri-temizleme", "istatistik", "karsilastirma", "korelasyon", "eslestirilmis", "roc", "grafik", "sagkalim", "kaplan-meier", "cox", "bulgular", "akademik-yazim"]
+  "keywords": ["biyoistatistik", "spss", "jamovi", "tip", "veri-temizleme", "istatistik", "karsilastirma", "korelasyon", "eslestirilmis", "roc", "grafik", "sagkalim", "kaplan-meier", "cox", "bulgular", "akademik-yazim"]
 }

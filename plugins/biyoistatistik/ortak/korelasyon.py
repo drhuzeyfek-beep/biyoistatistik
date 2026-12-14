@@ -4,7 +4,7 @@
 # --dogrula: her sayi Python'da bagimsiz hesaplanir ve SPSS ciktisiyla karsilastirilir (uyumsuzlukta tablo yazilmaz).
 # Eksik veri: korelasyonlar her ciftte iki degiskenin de dolu oldugu olgularla (PAIRWISE);
 #             Shapiro-Wilk her degiskenin kendi dolu olgulariyla (EXAMINE /MISSING PAIRWISE).
-# jamovi motoru (veri temiz.csv): degerler jmv'den (ortak/jmv/kor.R; descriptives, corrMatrix), her zaman Python'la dogrulanir.
+# jamovi motoru (veri temiz.csv): degerler jmv'den (ortak/jmv/kor.R; descriptives, corrMatrix), --dogrula ile Python'la dogrulanir.
 #   Spearman p jamovi (R cor.test) kuraliyla: bag yoksa ve n<1290 ise kesin dagilim (n<=9 tam sayim, ustunde Edgeworth, AS 89),
 #   bag varsa t yaklasimi. SPSS her zaman t yaklasimi kullanir; Python ikisini de hesaplar (istat.spearman_p_r).
 # Kullanim: spss_py.sh korelasyon.py temiz.sav|temiz.csv plan.json cikti_klasoru [--degiskenler a,b,c] [--dogrula]
@@ -25,11 +25,12 @@ ap.add_argument('--degiskenler', default=None, help='virgulle ayrilmis SPSS adla
 ap.add_argument('--dogrula', action='store_true')
 A = ap.parse_args()  # kullanim hatasinda argparse 2 ile cikar
 DOGRULA = A.dogrula
+ISTENDI = DOGRULA  # --dogrula verildi mi
 sav, planf, out = [os.path.abspath(x) for x in (A.sav, A.plan, A.out)]
 plan = json.load(io.open(planf, encoding='utf-8'))
 JAMOVI = motor.jamovi_mi(sav)
 if JAMOVI:
-    DOGRULA = True  # jamovi kipinde her deger her zaman Python'la karsilastirilir
+    DOGRULA = True  # jamovi: degerler hep karsilastirma yolundan gecer (eksik deger denetimi); uyum yalniz --dogrula ile degerlendirilir
 else:
     locale.setlocale(locale.LC_ALL, 'English_United States.1252')
     import spss
@@ -218,6 +219,7 @@ for a, b in itertools.combinations(DEG, 2):
     CIFT.append(R)
 ph = holm([R['p'] if R['test'] else None for R in CIFT])
 for R, h in zip(CIFT, ph): R['p_holm'] = h
+if JAMOVI and not ISTENDI: UYUM[:] = [u for u in UYUM if u[3] == 'JAMOVI_YOK']
 kotu = sum(1 for x in UYUM if x[3] != 'OK')
 if JAMOVI and any(x[3] == 'JAMOVI_YOK' for x in UYUM):
     hata_ = ['%s: %s' % (k_, v_['hata']) for k_, v_ in list(J['sw'].items()) + list(J['ciftler'].items()) if isinstance(v_, dict) and 'hata' in v_]
@@ -282,11 +284,11 @@ if mh > 1:
           'Holm düzeltmesinden sonra anlamlılık kararı değişen çift yoktur.'
     GN.append(s_)
 GN.append('Korelasyon iki değişken arasındaki doğrusal (Pearson) ya da monoton (Spearman) ilişkinin gücünü gösterir; neden-sonuç ilişkisi göstermez.')
-if DOGRULA:
+if ISTENDI:
     GN.append("Doğrulama: tablodaki tüm istatistikler Python'da ve " + ("jamovi'de" if JAMOVI else "SPSS'te") + " birbirinden bağımsız hesaplanmış, %d/%d değer uyumlu bulunmuştur."
               % (len(UYUM) - kotu, len(UYUM)))
 else:
-    s_ = 'Kaynak: korelasyon katsayıları, p değerleri, n ve Shapiro-Wilk sonuçları SPSS çıktısından alınmıştır.'
+    s_ = 'Kaynak: korelasyon katsayıları, p değerleri, n ve Shapiro-Wilk sonuçları %s çıktısından alınmıştır.' % ('jamovi' if JAMOVI else 'SPSS')
     if YEDEK:
         s_ += " SPSS çıktısında bulunamayan %d değer Python ile hesaplanmıştır: %s." % (len(YEDEK), ', '.join(YEDEK))
     GN.append(s_)
@@ -311,12 +313,12 @@ if JAMOVI:
     sonuc['motor'] = dict(J['motor'], jamovi=motor.surum().get('jamovi'))
 json.dump(sonuc, io.open(os.path.join(out, 'korelasyon.json'), 'w', encoding='utf-8'), ensure_ascii=False, indent=1, default=str)
 print(metin)
-if DOGRULA:
+if ISTENDI:
     for n_, p_, s_, d_ in UYUM:
         if d_ != 'OK': print('%-10s %-30s py=%s %s=%s' % (d_, n_, p_, 'jamovi' if JAMOVI else 'spss', s_))
     print('dogrulama: %d/%d OK' % (len(UYUM) - kotu, len(UYUM)))
 else:
-    print('dogrulama: kapali (SPSS degerleri kullanildi; bagimsiz Python kontrolu icin --dogrula)')
+    print('dogrulama: kapali (%s degerleri kullanildi; bagimsiz Python kontrolu icin --dogrula)' % ('jamovi' if JAMOVI else 'SPSS'))
     if YEDEK: print('SPSS ciktisinda bulunamayip Python ile doldurulan: ' + ', '.join(YEDEK))
 if kotu: print('DURDURULDU: uyumsuzluk var, tablo.md yazilmadi')
 sys.exit(1 if kotu else 0)

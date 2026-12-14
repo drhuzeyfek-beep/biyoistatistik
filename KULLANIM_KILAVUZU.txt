@@ -1,8 +1,8 @@
 BİYOİSTATİSTİK EKLENTİSİ - KULLANIM KILAVUZU
-Sürüm 0.13.0
+Sürüm 0.13.1
 
-Bu dosya, eklentiyi ilk kez kullanacak araştırmacı için yazıldı. Teknik ayrıntılar
-README.md dosyasında, sürüm değişiklikleri CHANGELOG.md dosyasındadır.
+Bu dosya, eklentiyi kullanacak araştırmacı için yazıldı. Kısa tanıtım README.md
+dosyasında, teknik ayrıntılar ve sürüm değişiklikleri CHANGELOG.md dosyasındadır.
 
 
 1. EKLENTİ NE YAPAR?
@@ -17,7 +17,8 @@ beceri paketidir. Excel'deki ham veriden başlayıp şunları üretir:
   - yazdığınız makalenin editör / istatistik hakemi gözüyle değerlendirmesi
 
 Hesapları Claude kendisi yapmaz. Tablolardaki sayılar SPSS ya da jamovi
-çıktısından alınır ve her değer Python'da ayrıca yeniden hesaplanır. Tek bir
+çıktısından alınır. İsterseniz her değer Python'da ayrıca yeniden hesaplanarak
+doğrulanır (bkz. bölüm 8). Doğrulamada tek bir
 değer bile uyuşmazsa tablo yazılmaz.
 
 
@@ -87,7 +88,7 @@ dedikçe geçilir. Sıra şöyledir:
   2) Temizleme                 /biyoistatistik:veri-temizle
      Kararlarınızı uygular ve her hücreyi ayrıca denetler.
      Motor burada seçilir: bilgisayarınızda hem SPSS hem jamovi varsa
-     hangisini kullanmak istediğiniz sorulur (bkz. bölüm 7). Seçim o proje
+     hangisini kullanmak istediğiniz sorulur (bkz. bölüm 8). Seçim o proje
      boyunca geçerlidir.
 
   3) Analizler (planınıza göre istediğiniz kadar):
@@ -100,9 +101,7 @@ dedikçe geçilir. Sıra şöyledir:
      /biyoistatistik:roc             tanı testi: AUC, kesim noktası
      /biyoistatistik:sagkalim        Kaplan-Meier, log-rank, Cox
 
-     Testi Claude değil betik seçer, sabit kurallarla (normallik, varyans
-     eşitliği, beklenen değerler). Hangi testin neden seçildiği tablonun
-     üstündeki notta yazar.
+     Testi Claude değil betik seçer, sabit kurallarla (bkz. bölüm 6).
 
   4) Şekiller                  /biyoistatistik:grafik
      ROC eğrisi, kutu grafiği, Kaplan-Meier eğrisi, orman grafiği, saçılım,
@@ -127,7 +126,41 @@ Komutların sonuna bir şey yazmanız gerekmez; eksik bilgiyi Claude sorar.
 karşılaştıralım" gibi.
 
 
-6. ÇIKTILAR NEREDE?
+6. TESTLER NASIL SEÇİLİR?
+-------------------------
+Hangi testin neden seçildiği tablonun üstündeki notta yazar.
+
+Grup karşılaştırması, sayısal değişken
+  - Her grupta n 10 veya üstü ve dağılım normal (Shapiro-Wilk) ise: iki grupta
+    Student t (varyanslar eşit değilse Welch t), üç ve daha fazla grupta ANOVA
+    (eşit değilse Welch ANOVA). Varyans eşitliğine Levene testiyle bakılır.
+  - Aksi halde: iki grupta Mann-Whitney U, daha fazla grupta Kruskal-Wallis.
+
+Grup karşılaştırması, kategorik değişken
+  - Beklenen değerler yeterliyse ki-kare, değilse Fisher (büyük tablolarda
+    Fisher-Freeman-Halton).
+
+Korelasyon
+  - Çiftte en az 10 hasta ve iki değişken de normalse Pearson, değilse Spearman.
+
+Aynı hastada tekrarlı ölçüm
+  - İki zaman: eşleştirilmiş t ya da Wilcoxon; kategorikte McNemar.
+  - Üç ve daha fazla zaman: tekrarlı ölçümler ANOVA ya da Friedman; evet/hayır
+    değişkeninde Cochran Q.
+  - Hangi sütunların aynı ölçümün zamanları olduğunu siz söylersiniz.
+
+Siz söylemezseniz varsayılanlar
+  - Lojistik, ROC ve sağkalımda büyük kodlu düzey "olay / hasta" sayılır
+    (ör. 0 = yok, 1 = var).
+  - ROC'ta büyük değer pozitif kabul edilir.
+
+Eksik veri
+  - Regresyon, lojistik ve Cox'ta eksiği olan hasta analizden çıkar.
+  - Korelasyonda her çift kendi dolu hastalarıyla hesaplanır.
+  - Tekrarlı ölçümde yalnız tüm zamanlarda değeri olan hastalar alınır.
+
+
+7. ÇIKTILAR NEREDE?
 -------------------
 Her veri dosyası için ayrı bir klasör açılır:
 
@@ -142,6 +175,10 @@ sonuc\ klasöründeki dosyalar numaralıdır:
   13 Bulgular belgesi
 Her dosyanın ne olduğu aynı klasördeki icerik.txt dosyasında yazar.
 
+DİKKAT: sonuc\ klasörü her analizden sonra yeniden kurulur ve numaralı
+dosyaların üzerine yazılır. Word'de düzeltme yapacaksanız dosyayı önce başka
+bir klasöre kopyalayın.
+
 Tabloları okurken:
   - Tablonun ÜSTÜNDEKİ "Araştırmacıya not" size özeldir: test seçiminin
     gerekçesi, uyarılar, çoklu karşılaştırma (Holm) sonucu. Word/Excel'e
@@ -151,9 +188,11 @@ Tabloları okurken:
   - Anlamlılık sınırı p<0,05'tir (düzeltilmemiş).
 
 
-7. SPSS Mİ JAMOVİ Mİ?
+8. SPSS Mİ JAMOVİ Mİ?
 ---------------------
-İkisi de aynı kurallarla test seçer ve her sayı iki ayrı hesapla denetlenir.
+İkisi de aynı kurallarla test seçer. Python ile doğrulama ikisinde de
+kendiliğinden yapılmaz: analizi isterken "doğrula" ya da "Python ile kontrol
+et" deyin.
 SPSS daha uzun süredir test edildiği için önerilen seçenektir; jamovi ücretsiz
 ve deneyseldir. Farklar küçüktür, hepsi tablo notunda yazar:
 
@@ -164,14 +203,15 @@ ve deneyseldir. Farklar küçüktür, hepsi tablo notunda yazar:
     (Bonferroni düzeltmeli), SPSS'te Dunn yöntemiyle yapılır.
   - Lojistik regresyonda Hosmer-Lemeshow uyum testi jamovi'de yoktur.
   - ROC'ta AUC'nin güven aralığı ve p değeri jamovi kipinde yalnız Python ile
-    (DeLong yöntemi) hesaplanır.
+    (DeLong yöntemi) hesaplanır; bunlar doğrulama istense de ikinci kez
+    denetlenemez.
   - Sağkalımda medyanın güven aralığı jamovi'de başka yöntemle
     (Brookmeyer-Crowley) verilir; üst sınıra ulaşılamamışsa "ulaşılmadı" yazar.
 
 Yöntem metni hangi yazılımın kullanıldığını kendisi yazar.
 
 
-8. BİLMENİZ GEREKENLER
+9. BİLMENİZ GEREKENLER
 ----------------------
   - Eklenti yardımcıdır, sorumluluk araştırmacıdadır. Tabloları ve metinleri
     makaleye koymadan önce okuyun.
@@ -183,7 +223,7 @@ Yöntem metni hangi yazılımın kullanıldığını kendisi yazar.
     seçim yapılmaz.
 
 
-9. SIK KARŞILAŞILAN DURUMLAR
+10. SIK KARŞILAŞILAN DURUMLAR
 ----------------------------
 "UYUMSUZ" / doğrulama kaldı
   İki hesap bir değerde anlaşamadı; tablo bilerek yazılmadı. Hatalı tablo
@@ -202,7 +242,7 @@ Yöntem metni hangi yazılımın kullanıldığını kendisi yazar.
   Bölüm 2 ve 3'e bakın.
 
 
-10. SORUN BİLDİRİMİ
+11. SORUN BİLDİRİMİ
 -------------------
 https://github.com/drhuzeyfek-beep/biyoistatistik adresinde "Issues"
 bölümünden yazabilirsiniz. Bildirime hasta verisi EKLEMEYİN; hata mesajını ve

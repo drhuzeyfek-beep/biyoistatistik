@@ -22,9 +22,10 @@ ap.add_argument('--noktalar', action='store_true'); ap.add_argument('--gri', act
 ap.add_argument('--dil', choices=['tr', 'en'], default='tr'); ap.add_argument('--ondalik', choices=['virgul', 'nokta'], default='virgul')
 A = ap.parse_args()
 DOGRULA = A.dogrula
+ISTENDI = DOGRULA  # --dogrula verildi mi
 sav, out = os.path.abspath(A.sav), os.path.abspath(A.cikti)
 JAMOVI = motor.jamovi_mi(sav)
-if JAMOVI: DOGRULA = True  # jamovi kipinde her deger her zaman Python'la karsilastirilir
+if JAMOVI: DOGRULA = True  # jamovi: degerler hep karsilastirma yolundan gecer (eksik deger denetimi); uyum yalniz --dogrula ile degerlendirilir
 plan = json.load(io.open(A.plan, encoding='utf-8'))
 PD = {d['spss_ad']: d for d in plan['degiskenler']}
 
@@ -228,6 +229,7 @@ for j, v in enumerate(DEG):
         if eg: NOT.append('%s: grup değeri eksik %d gözlem şekle alınmamıştır.' % (bas, eg))
     sonuc['degiskenler'].append(V)
 
+if JAMOVI and not ISTENDI: UYUM[:] = [u for u in UYUM if u[3] == 'JAMOVI_YOK']
 kotu = sum(1 for u in UYUM if u[3] != 'OK')
 sonuc['kip'] = 'jamovi' if JAMOVI else ('dogrula' if DOGRULA else 'spss')
 if JAMOVI: sonuc['motor'] = dict(J['motor'], jamovi=motor.surum().get('jamovi'))
@@ -240,12 +242,12 @@ for V in sonuc['degiskenler']:
     for g in V['gruplar']:
         if g.get('q1') is not None:
             print('%s | %s | n=%d medyan=%g C1=%g C3=%g biyik=%g..%g uc=%d' % (V['baslik'], g['etiket'] or 'tum', g['n'], g['med'], g['q1'], g['q3'], g['alt_biyik'], g['ust_biyik'], len(g['uc'])))
-if DOGRULA:
+if ISTENDI:
     for n_, p_, s_, d_ in UYUM:
         if d_ != 'OK': print('%-10s %-28s py=%s ' % (d_, n_, p_) + ('jamovi' if JAMOVI else 'spss') + '=%s' % (s_,))
     print('dogrulama: %d/%d OK' % (len(UYUM) - kotu, len(UYUM)))
 else:
-    print('dogrulama: kapali (SPSS degerleri kullanildi; bagimsiz Python kontrolu icin --dogrula)')
+    print('dogrulama: kapali (%s degerleri kullanildi; bagimsiz Python kontrolu icin --dogrula)' % ('jamovi' if JAMOVI else 'SPSS'))
 if JAMOVI and any(u[3] == 'JAMOVI_YOK' for u in UYUM):
     print('DURDURULDU: jamovi ciktisinda beklenen deger(ler) yok (dogrulama uyumsuzlugu degil, motor sorunu): '
           + ', '.join(u[0] for u in UYUM if u[3] == 'JAMOVI_YOK')); sys.exit(2)

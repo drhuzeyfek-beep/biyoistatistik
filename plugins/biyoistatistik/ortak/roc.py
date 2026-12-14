@@ -28,10 +28,11 @@ ap.add_argument('--durum', required=True); ap.add_argument('--belirtecler', requ
 ap.add_argument('--pozitif'); ap.add_argument('--dogrula', action='store_true')
 A = ap.parse_args()
 DOGRULA = A.dogrula
+ISTENDI = DOGRULA  # --dogrula verildi mi
 sav, out = os.path.abspath(A.sav), os.path.abspath(A.cikti)
 JAMOVI = motor.jamovi_mi(sav)
 if JAMOVI:
-    DOGRULA = True  # jamovi kipinde her deger her zaman Python'la karsilastirilir
+    DOGRULA = True  # jamovi: degerler hep karsilastirma yolundan gecer (eksik deger denetimi); uyum yalniz --dogrula ile degerlendirilir
     sys.stdout.reconfigure(encoding='utf-8')
 plan = json.load(io.open(A.plan, encoding='utf-8'))
 PD = {d['spss_ad']: d for d in plan['degiskenler']}
@@ -392,6 +393,7 @@ def auc_ga(R):
     a, u = max(0.0, R['ga_alt']), min(1.0, R['ga_ust'])
     if (a, u) != (R['ga_alt'], R['ga_ust']): KESILEN.append(R['baslik'])
     return '%s (%s–%s)' % (f3(R['auc']), f3(a), f3(u))
+if JAMOVI and not ISTENDI: UYUM[:] = [u for u in UYUM if u[3] == 'JAMOVI_YOK']
 kotu = sum(1 for u in UYUM if u[3] != 'OK')
 for R, ph in zip(BL, holm([R['p'] for R in BL])): R['p_holm'] = ph
 KS = sonuc['karsilastirmalar']
@@ -443,12 +445,13 @@ for nm, lst, ad_ in (('belirteç', BL, 'baslik'), ('karşılaştırma', KS, None
         s_ = ("Çoklu karşılaştırma (%s): tablodaki p değerleri düzeltilmemiştir; Holm (1979) yöntemiyle düzeltilmiş p değerleri roc.json dosyasında (p_holm) yer alır. " % nm)
         s_ += ('Holm düzeltmesinden sonra anlamlılığını yitiren: ' + ', '.join(kayip) + '.') if kayip else 'Holm düzeltmesinden sonra anlamlılık kararı değişen %s yoktur.' % nm
         GN.append(s_)
-if JAMOVI:
+if JAMOVI and ISTENDI:
     GN.append("Doğrulama: AUC, ROC eğrisi noktaları, Youden noktası, duyarlılık, özgüllük ve dörtlü tablo sayıları Python'da ve jamovi'de (R, ROCR) birbirinden bağımsız hesaplanmış, %d/%d değer uyumlu bulunmuştur." % (len(UYUM) - kotu, len(UYUM)))
-elif DOGRULA:
+elif ISTENDI:
     GN.append("Doğrulama: tablodaki tüm istatistikler Python'da ve SPSS'te birbirinden bağımsız hesaplanmış, %d/%d değer uyumlu bulunmuştur." % (len(UYUM) - kotu, len(UYUM)))
 else:
     s_ = "Kaynak: AUC, GA, p, kesim noktası, duyarlılık ve özgüllük SPSS ROC ANALYSIS çıktısından alınmıştır; PPV ve NPV bu değerlerden ve grup sayılarından hesaplanmıştır."
+    if JAMOVI: s_ = "Kaynak: AUC, kesim noktası, duyarlılık ve özgüllük jamovi (R, ROCR) çıktısından alınmıştır; AUC'nin GA'sı ve p değeri (DeLong) Python ile hesaplanmıştır; PPV ve NPV bu değerlerden ve grup sayılarından hesaplanmıştır."
     if YEDEK: s_ += ' SPSS çıktısında bulunamayan %d değer Python ile hesaplanmıştır: %s.' % (len(YEDEK), ', '.join(YEDEK))
     GN.append(s_)
 NOTLAR = ['> **Araştırmacıya not** (yalnızca yorum içindir; son tabloya geçerken bu bölümü silin)', '>'] + ['> - ' + x_ for x_ in NOT + GN]
@@ -468,12 +471,12 @@ sonuc['python_yedek'] = YEDEK
 sonuc['dogrulama'] = [{'ne': n_, 'python': p_, ('jamovi' if JAMOVI else 'spss'): s_, 'durum': d_} for n_, p_, s_, d_ in UYUM]
 json.dump(sonuc, io.open(os.path.join(out, 'roc.json'), 'w', encoding='utf-8'), ensure_ascii=False, indent=1, default=str)
 print(metin)
-if DOGRULA:
+if ISTENDI:
     for n_, p_, s_, d_ in UYUM:
         if d_ != 'OK': print('%-10s %-28s py=%s ' % (d_, n_, p_) + ('jamovi' if JAMOVI else 'spss') + '=%s' % (s_,))
     print('dogrulama: %d/%d OK' % (len(UYUM) - kotu, len(UYUM)))
 else:
-    print('dogrulama: kapali (SPSS degerleri kullanildi; bagimsiz Python kontrolu icin --dogrula)')
+    print('dogrulama: kapali (%s degerleri kullanildi; bagimsiz Python kontrolu icin --dogrula)' % ('jamovi' if JAMOVI else 'SPSS'))
     if YEDEK: print('SPSS ciktisinda bulunamayip Python ile doldurulan: ' + ', '.join(YEDEK))
 if JAMOVI and any(u[3] == 'JAMOVI_YOK' for u in UYUM):
     print('DURDURULDU: jamovi ciktisinda beklenen deger(ler) yok (dogrulama uyumsuzlugu degil, motor sorunu): '

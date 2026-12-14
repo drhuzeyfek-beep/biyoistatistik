@@ -5,7 +5,7 @@
 # Kategorik: Pearson ki-kare, olabilirlik orani, Cramer V, Fisher-Freeman-Halton.
 # Cikti: tablo.md (yayin tablosu: sabit test secim kurali, arastirmaciya not, p yaninda test isareti; tek bir
 #        uyumsuzluk varsa YAZILMAZ), sonuc.json (tum kontroller), *.xml (SPSS ham ciktisi).
-# jamovi motoru (veri temiz.csv): degerler jmv'den (ortak/jmv/cok.R), her zaman Python'la dogrulanir; ceyreklik R type 7.
+# jamovi motoru (veri temiz.csv): degerler jmv'den (ortak/jmv/cok.R), --dogrula ile Python'la dogrulanir; ceyreklik R type 7.
 #   jamovi'de Brown-Forsythe yoktur (tabloda kullanilmaz, dogrulanmaz); Tukey/G-H icin yalniz fark ve p, Dunn icin z ve p karsilastirilir.
 # Kullanim: spss_py.sh cok_grup.py veri.sav|temiz.csv cikti_klasoru grup [--say v1,v2] [--kat v3,v4]
 # --say / --kat verilmezse olcum duzeyine gore otomatik secilir (scale -> sayisal, nominal/ordinal -> kategorik).
@@ -37,8 +37,6 @@ if len(arg) < 3:
 SAV, OUT = [os.path.abspath(x) for x in arg[:2]]; G = arg[2]
 os.makedirs(OUT, exist_ok=True)
 JAMOVI = motor.jamovi_mi(SAV)
-if JAMOVI:
-    DOGRULA = True  # jamovi kipinde her deger her zaman Python'la karsilastirilir
 
 if not JAMOVI:
     locale.setlocale(locale.LC_ALL, 'English_United States.1252')
@@ -165,7 +163,7 @@ def jk(deg, ad, py, sp, tol=1e-6, mutlak=False, zorunlu=True):
     else:
         a, b = (abs(py), abs(sp)) if mutlak else (py, sp)
         fark = abs(a - b); durum = 'OK' if fark <= tol * max(1.0, abs(b)) else 'FARK'
-    KAYIT.append({'degisken': deg, 'kontrol': ad, 'py': py, 'jamovi': sp, 'fark': fark, 'durum': durum})
+    if DOGRULA or durum == 'EKSIK': KAYIT.append({'degisken': deg, 'kontrol': ad, 'py': py, 'jamovi': sp, 'fark': fark, 'durum': durum})
     if sp is None: return py
     return math.copysign(sp, py) if (mutlak and py is not None) else sp  # dogrulama gecerse tabloya jamovi degeri
 
@@ -542,7 +540,7 @@ if JAMOVI and any(r['durum'] == 'EKSIK' for r in KAYIT):
     print('DURDURULDU: jamovi ciktisinda beklenen deger(ler) yok (dogrulama uyumsuzlugu degil, motor sorunu): ' +
           '; '.join('%s %s' % (r['degisken'], r['kontrol']) for r in KAYIT if r['durum'] == 'EKSIK')); sys.exit(2)
 ok = sum(1 for r in KAYIT if r['durum'] == 'OK'); atl = sum(1 for r in KAYIT if r['durum'] == 'ATLANDI')
-if not DOGRULA: print('## OZET: dogrulama kapali (SPSS degerleri kullanildi; bagimsiz Python kontrolu icin --dogrula)'
+if not DOGRULA: print('## OZET: dogrulama kapali (%s degerleri kullanildi; bagimsiz Python kontrolu icin --dogrula)' % ('jamovi' if JAMOVI else 'SPSS')
                       + ('; SPSS ciktisinda bulunamayip Python ile doldurulan: ' + ', '.join(YEDEK) if YEDEK else ''))
 if DOGRULA: print('## OZET: %d kontrol, %d OK, %d FARK, %d EKSIK, %d PY_YOK, %d ATLANDI' % (
     len(KAYIT), ok, sum(1 for r in KAYIT if r['durum'] == 'FARK'), sum(1 for r in KAYIT if r['durum'] == 'EKSIK'),
@@ -646,7 +644,7 @@ n_kon = sum(1 for r in KAYIT if r['durum'] != 'ATLANDI')
 if DOGRULA:
     GN.append("Doğrulama: tablodaki tüm istatistikler Python'da ve %s birbirinden bağımsız hesaplanmış, %d/%d değer uyumlu bulunmuştur." % ("jamovi'de" if JAMOVI else "SPSS'te", ok, n_kon))
 else:
-    s_ = 'Kaynak: test istatistikleri, p değerleri, ikili karşılaştırmalar, etki büyüklükleri ve özet değerler SPSS çıktısından alınmıştır; kategorik frekanslar ve beklenen değerler veri dosyasından sayılmıştır.'
+    s_ = 'Kaynak: test istatistikleri, p değerleri, ikili karşılaştırmalar, etki büyüklükleri ve özet değerler %s çıktısından alınmıştır; kategorik frekanslar ve beklenen değerler veri dosyasından sayılmıştır.' % ('jamovi' if JAMOVI else 'SPSS')
     if YEDEK:
         s_ += ' SPSS çıktısında bulunamayan %d değer Python ile hesaplanmıştır: %s.' % (len(YEDEK), ', '.join(YEDEK))
     GN.append(s_)

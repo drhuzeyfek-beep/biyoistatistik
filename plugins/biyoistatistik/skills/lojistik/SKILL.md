@@ -23,7 +23,7 @@ Argümanlar: $ARGUMENTS (ilk kelime veri adı, ikinci kelime bağımlı değişk
 ## Adımlar
 1. Veri adı `<ad>` verilmemişse `${CLAUDE_PROJECT_DIR}/analiz/` altındaki klasörleri listele ve sor. Gerekli dosyalar:
    - `analiz/<ad>/_calisma/temiz/temiz.sav` (SPSS) ya da `temiz.csv` (jamovi motoru): hangisi varsa komutta o yazılır. İkisi de yoksa önce `/biyoistatistik:veri-temizle` çalıştırılmalı. Bunu söyle ve dur.
-   - jamovi motorunda değerler jamovi'den (jmv logRegBin) alınır ve her zaman Python'la doğrulanır (`--dogrula` gerekmez). jamovi'de Hosmer-Lemeshow testi olmadığı için bu kipte verilmez; tablo notunda yazar, kullanıcıya söyle.
+   - jamovi motorunda değerler jamovi'den (jmv logRegBin) alınır; Python'la bağımsız kontrol SPSS'teki gibi yalnız kullanıcı isterse yapılır (`--dogrula`). jamovi'de Hosmer-Lemeshow testi olmadığı için bu kipte verilmez; tablo notunda yazar, kullanıcıya söyle.
    - `analiz/<ad>/_calisma/kontrol/plan.json`: yoksa önce `/biyoistatistik:veri-kontrol` çalıştırılmalı. Bunu söyle ve dur.
 2. Değişkenler:
    - Bağımlı değişken iki düzeyli olmalı (ör. var/yok). Sayısal sürekli bir sonuç için `/biyoistatistik:regresyon` kullanılır; bunu söyle ve sor.

@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 # Tanimlayici istatistikler. SPSS EXAMINE/FREQUENCIES ciktisi OMS (OXML) ile okunur ve ayni
 # degerler Python'da bagimsiz olarak yeniden hesaplanir. Tek bir uyumsuzluk varsa tablo YAZILMAZ.
-# jamovi motoru (veri temiz.csv): degerler jmv descriptives'ten (ortak/jmv/tanim.R), her zaman Python'la dogrulanir;
+# jamovi motoru (veri temiz.csv): degerler jmv descriptives'ten (ortak/jmv/tanim.R), --dogrula ile Python'la dogrulanir;
 # ceyreklik R type 7. jamovi Kolmogorov-Smirnov (Lilliefors) vermedigi icin normallik tablosunda yalnizca Shapiro-Wilk.
 # Kullanim: python tanimlayici.py temiz.sav|temiz.csv plan.json cikti_klasoru [grup_degiskeni]
 # Cikis kodlari: 0 basarili, 1 dogrulama basarisiz, 2 kullanim/plan hatasi ya da jamovi calismadi, 3 Python yok.
@@ -83,7 +83,6 @@ def tol(k, e):
     return 1e-6 * max(1.0, abs(e)) + 1e-9
 
 if JAMOVI:
-    DOGRULA = True  # jamovi kipinde her deger her zaman Python'la karsilastirilir
     os.makedirs(out, exist_ok=True)
     try:
         kol_, meta_ = motor.veri_oku(sav)
@@ -129,7 +128,7 @@ if JAMOVI:
                 if g is None or isinstance(g, str):
                     EKSIK.append('%s | %s | %s' % (ad, v, k)); continue
                 KN += 1
-                if abs(r[k] - g) > tol(k, r[k]):
+                if DOGRULA and abs(r[k] - g) > tol(k, r[k]):
                     uyum.append('%s | %s | %s: jamovi %r, Python %r' % (ad, v, k, g, r[k]))
                 elif k != 'n':
                     r[k] = g  # tabloya jamovi degeri
@@ -143,9 +142,9 @@ if JAMOVI:
             F = FR.get(v) if isinstance(FR.get(v), dict) else {}
             jf = {etiket(v, float(c)): int(n) for c, n in F.items() if n}
             KN += 1
-            if jf != say:
+            if DOGRULA and jf != say:
                 uyum.append('%s | %s: jamovi frekanslari %r, Python %r' % (ad, v, jf, say))
-            PY[(ad, v)] = say
+            PY[(ad, v)] = say if DOGRULA or not jf else jf
     if EKSIK:
         dur('jamovi ciktisinda beklenen deger(ler) yok (dogrulama uyumsuzlugu degil, motor sorunu): ' + '; '.join(EKSIK[:10]))
     print('motor: jamovi %s (jmv %s, R %s)' % (motor.surum().get('jamovi'), J['motor']['jmv'], J['motor']['R']))
@@ -453,14 +452,14 @@ else: GN.append('Kolmogorov-Smirnov p: SPSS Kolmogorov-Smirnov testi (Lilliefors
 if DOGRULA:
     GN.append('Doğrulama: tablodaki değerler Python\'da ve %s birbirinden bağımsız hesaplanmış, %d değer uyumlu bulunmuştur.' % ("jamovi'de" if JAMOVI else "SPSS'te", KN))
 else:
-    GN.append('Kaynak: tablodaki değerler SPSS EXAMINE ve FREQUENCIES çıktısından alınmıştır.' + (' SPSS çıktısında bulunamayan %d değer Python ile hesaplanmıştır.' % len(YEDEK) if YEDEK else ''))
+    GN.append(('Kaynak: tablodaki değerler jamovi çıktısından alınmıştır.' if JAMOVI else 'Kaynak: tablodaki değerler SPSS EXAMINE ve FREQUENCIES çıktısından alınmıştır.') + (' SPSS çıktısında bulunamayan %d değer Python ile hesaplanmıştır.' % len(YEDEK) if YEDEK else ''))
 NOTLAR = ['> **Araştırmacıya not** (yalnızca yorum içindir; son tabloya geçerken bu bölümü silin)', '>'] + ['> - ' + x for x in GN]
 with io.open(os.path.join(out, 'tanimlayici.md'), 'w', encoding='utf-8') as f:
     f.write('\n'.join(NOTLAR) + '\n\n# Tanımlayıcı istatistikler\n\n' + md(baslik, sat) + '\n\n' + '\n\n'.join(ALT) + '\n\n## Normallik\n\n' + md(nb, ns) + '\n')
 if DOGRULA:
     msg = 'Dogrulama: %d deger %s ile Python arasinda karsilastirildi, uyumsuzluk yok.' % (KN, 'jamovi' if JAMOVI else 'SPSS')
 else:
-    msg = 'Dogrulama: kapali (tablo SPSS degerlerinden; bagimsiz Python kontrolu icin --dogrula)'
+    msg = 'Dogrulama: kapali (tablo %s degerlerinden; bagimsiz Python kontrolu icin --dogrula)' % ('jamovi' if JAMOVI else 'SPSS')
     if YEDEK: msg += '\nSPSS ciktisinda bulunamayip Python ile doldurulan: ' + ', '.join(YEDEK)
 with io.open(df, 'w', encoding='utf-8') as f:
     f.write(msg + '\n')

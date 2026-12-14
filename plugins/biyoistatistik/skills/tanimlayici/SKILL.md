@@ -21,7 +21,7 @@ Argümanlar: $ARGUMENTS (ilk kelime veri adı, ikinci kelime varsa grup değişk
 ## Adımlar
 1. Veri adı `<ad>` verilmemişse `${CLAUDE_PROJECT_DIR}/analiz/` altındaki klasörleri listele ve sor. Gerekli dosyalar:
    - `analiz/<ad>/_calisma/temiz/temiz.sav` (SPSS) ya da `temiz.csv` (jamovi motoru): hangisi varsa komutta o yazılır. İkisi de yoksa önce `/biyoistatistik:veri-temizle` çalıştırılmalı. Bunu söyle ve dur.
-   - jamovi motorunda değerler jamovi'den alınır ve her zaman Python'la doğrulanır (`--dogrula` gerekmez). Çeyreklikler jamovi tanımıyla (R type 7); normallik tablosunda yalnızca Shapiro-Wilk vardır (jamovi Kolmogorov-Smirnov vermez). `temizle.sps` / `tanimlayici.sps` yazılmaz.
+   - jamovi motorunda değerler jamovi'den alınır; Python'la bağımsız kontrol SPSS'teki gibi yalnız kullanıcı isterse yapılır (`--dogrula`). Çeyreklikler jamovi tanımıyla (R type 7); normallik tablosunda yalnızca Shapiro-Wilk vardır (jamovi Kolmogorov-Smirnov vermez). `temizle.sps` / `tanimlayici.sps` yazılmaz.
    - `analiz/<ad>/_calisma/kontrol/plan.json`: yoksa önce `/biyoistatistik:veri-kontrol` çalıştırılmalı. Bunu söyle ve dur.
 2. Grup değişkeni:
    - Verildiyse `plan.json` içinde `tip` alanı `kategorik` olmalı. Değilse betik zaten durur.

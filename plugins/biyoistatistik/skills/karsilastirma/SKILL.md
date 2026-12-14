@@ -23,7 +23,7 @@ Argümanlar: $ARGUMENTS (ilk kelime veri adı, ikinci kelime grup değişkeni)
 ## Adımlar
 1. Veri adı `<ad>` verilmemişse `${CLAUDE_PROJECT_DIR}/analiz/` altındaki klasörleri listele ve sor. Gerekli dosyalar:
    - `analiz/<ad>/_calisma/temiz/temiz.sav` (SPSS) ya da `temiz.csv` (jamovi motoru): hangisi varsa aşağıdaki komutlarda o yazılır. İkisi de yoksa önce `/biyoistatistik:veri-temizle` çalıştırılmalı. Bunu söyle ve dur.
-   - jamovi motorunda (`temiz.csv`) iki grup ve çok grup karşılaştırması var. Değerler jamovi'den alınır ve her zaman Python'la doğrulanır (`--dogrula` gerekmez); çeyreklik tanımı (R type 7), iki grupta Mann-Whitney p ve etki büyüklüğü (r_rb) jamovi kuralıyladır, tablo notunda yazar. Çok grupta test seçimi ve ikili karşılaştırmalar (Tukey HSD, Games-Howell, Dunn-Bonferroni) SPSS kipiyle aynıdır; jamovi'de Brown-Forsythe yoktur (tabloda zaten kullanılmaz).
+   - jamovi motorunda (`temiz.csv`) iki grup ve çok grup karşılaştırması var. Değerler jamovi'den alınır; Python'la bağımsız kontrol SPSS'teki gibi yalnız kullanıcı isterse yapılır (`--dogrula`); çeyreklik tanımı (R type 7), iki grupta Mann-Whitney p ve etki büyüklüğü (r_rb) jamovi kuralıyladır, tablo notunda yazar. Çok grupta test seçimi ve ikili karşılaştırmalar (Tukey HSD, Games-Howell, Dunn-Bonferroni) SPSS kipiyle aynıdır; jamovi'de Brown-Forsythe yoktur (tabloda zaten kullanılmaz).
    - `analiz/<ad>/_calisma/kontrol/plan.json`: yoksa önce `/biyoistatistik:veri-kontrol` çalıştırılmalı. Bunu söyle ve dur.
 2. Grup değişkeni:
    - Verildiyse `plan.json` içinde `tip` alanı `kategorik` olmalı. Değilse bunu söyle ve dur.

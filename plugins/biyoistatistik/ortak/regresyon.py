@@ -22,10 +22,11 @@ ap.add_argument('--bagimsiz', required=True, help='virgulle ayrilmis bagimsiz de
 ap.add_argument('--dogrula', action='store_true', help='her sayiyi Python ile bagimsiz hesaplayip SPSS ile karsilastir')
 a = ap.parse_args()
 DOGRULA = a.dogrula
+ISTENDI = DOGRULA  # --dogrula verildi mi
 import locale
 JAMOVI = motor.jamovi_mi(a.veri)
 if JAMOVI:
-    DOGRULA = True  # jamovi kipinde her deger her zaman Python'la karsilastirilir
+    DOGRULA = True  # jamovi: degerler hep karsilastirma yolundan gecer (eksik deger denetimi); uyum yalniz --dogrula ile degerlendirilir
     try:
         sys.stdout.reconfigure(encoding='utf-8')  # tablo Unicode isaretler (beta, ki-kare) icerir
     except Exception:
@@ -291,6 +292,7 @@ if JAMOVI:
     sw_ = shapiro(art) if len(art) >= 3 else None
     swW = kontrol('artik_SW.W', sw_ and sw_[0], swW, 5e-4, False)
     swp = kontrol('artik_SW.p', sw_ and sw_[1], swp, 1e-3, False)
+if JAMOVI and not ISTENDI: UYUM[:] = [u for u in UYUM if u[3] == 'JAMOVI_YOK']
 kotu = sum(1 for x in UYUM if x[3] != 'OK')
 if JAMOVI and any(x[3] == 'JAMOVI_YOK' for x in UYUM):
     print('DURDURULDU: jamovi ciktisinda beklenen deger(ler) yok (dogrulama uyumsuzlugu degil, motor sorunu): ' +
@@ -319,7 +321,7 @@ L += ['', 'Model: R²=%s, düzeltilmiş R²=%s, F(%d, %d)=%.2f, %s, n=%d' % (f3(
       'B: standartlaştırılmamış katsayı; SH: standart hata; β: standartlaştırılmış katsayı; GA: güven aralığı; VIF: varyans şişirme faktörü.']
 if KAT: L.append('Kategorik değişkenler referans düzeye (ref) göre kukla değişkenlerle kodlanmıştır.')
 L.append('Tüm değişkenleri dolu olgular analize alınmıştır (liste bazlı silme).')
-if DOGRULA:
+if ISTENDI:
     L.append("Doğrulama: tablodaki tüm istatistikler Python'da ve " + ("jamovi'de" if JAMOVI else "SPSS'te") + " birbirinden bağımsız hesaplanmış, %d/%d değer uyumlu bulunmuştur."
              % (len(UYUM) - kotu, len(UYUM)))
 NOT = []
@@ -342,12 +344,12 @@ json.dump({'bagimli': Y, 'bagimsiz': X, 'n': N, 'dislanan': dislanan, 'sabit': {
            **({'motor': dict(J['motor'], jamovi=motor.surum().get('jamovi'))} if JAMOVI else {}),
            'uyum': [{'ad': x[0], 'python': x[1], ('jamovi' if JAMOVI else 'spss'): x[2], 'durum': x[3]} for x in UYUM]},
           open(os.path.join(out, 'regresyon.json'), 'w', encoding='utf-8'), ensure_ascii=False, indent=1)
-if DOGRULA:
+if ISTENDI:
     for x in UYUM:
         if x[3] != 'OK': print(('  %s: python=%r ' + ('jamovi' if JAMOVI else 'spss') + '=%r %s') % x)
     print('dogrulama: %d/%d OK' % (len(UYUM) - kotu, len(UYUM)))
 else:
-    print('dogrulama: kapali (SPSS degerleri kullanildi; bagimsiz Python kontrolu icin --dogrula)')
+    print('dogrulama: kapali (%s degerleri kullanildi; bagimsiz Python kontrolu icin --dogrula)' % ('jamovi' if JAMOVI else 'SPSS'))
 if YEDEK:
     print('python_yedek: SPSS ciktisinda bulunamadi, Python degeri kullanildi: %s' % ', '.join(YEDEK))
 if kotu:

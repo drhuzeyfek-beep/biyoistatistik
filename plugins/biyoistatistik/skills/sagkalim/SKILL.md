@@ -25,7 +25,7 @@ Argümanlar: $ARGUMENTS (ilk kelime veri adı)
 ## Adımlar
 1. Veri adı `<ad>` verilmemişse `${CLAUDE_PROJECT_DIR}/analiz/` altındaki klasörleri listele ve sor. Gerekli dosyalar:
    - `analiz/<ad>/_calisma/temiz/temiz.sav` (SPSS) ya da `temiz.csv` (jamovi motoru): hangisi varsa komutta o yazılır. İkisi de yoksa önce `/biyoistatistik:veri-temizle`. Bunu söyle ve dur.
-   - jamovi motorunda değerler jamovi'deki R'dan (survival paketi; Cox'ta Breslow) alınır ve her zaman Python'la doğrulanır (`--dogrula` gerekmez). Medyan sağkalım R kuralıyla, %95 GA'sı güven bantlarından (Brookmeyer-Crowley) verilir; SPSS'in medyan ± 1.96 × SH aralığından farklıdır, üst sınır "ulaşılmadı" olabilir. Tablo notunda yazar, kullanıcıya söyle.
+   - jamovi motorunda değerler jamovi'deki R'dan (survival paketi; Cox'ta Breslow) alınır; Python'la bağımsız kontrol SPSS'teki gibi yalnız kullanıcı isterse yapılır (`--dogrula`). Medyan sağkalım R kuralıyla, %95 GA'sı güven bantlarından (Brookmeyer-Crowley) verilir; SPSS'in medyan ± 1.96 × SH aralığından farklıdır, üst sınır "ulaşılmadı" olabilir. Tablo notunda yazar, kullanıcıya söyle.
    - `analiz/<ad>/_calisma/kontrol/plan.json`: yoksa önce `/biyoistatistik:veri-kontrol`. Bunu söyle ve dur.
 2. Araştırmacıyla netleştir (`plan.json` içindeki `spss_ad`, `baslik`, `tip` alanlarına bakarak):
    - Süre değişkeni (sayısal) ve birimi (gün, ay, yıl). Birim sütun başlığında yoksa söyle; şekil ekseni başlıktan yazılır.

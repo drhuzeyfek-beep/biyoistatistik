@@ -1,5 +1,11 @@
 # Değişiklik kaydı
 
+## 0.13.1 — 2026-12-15
+
+### Değişen
+- jamovi motorunda Python doğrulaması artık SPSS'teki gibi isteğe bağlı (`--dogrula`); önceden her zaman çalışıyordu. Doğrulama istenmezse tablo aynıdır, notta "Doğrulama" yerine kaynak satırı yazar. jamovi beklenen bir değeri vermezse iki kipte de durulur (çıkış 2). Veri temizlemenin hücre denetimi iki motorda da her zaman açık.
+- `KULLANIM_KILAVUZU.txt`: testlerin nasıl seçildiği bölümü ve `sonuc/` üzerine yazma uyarısı; README kısaltıldı, kurulum doğrudan GitHub deposunu kullanır.
+
 ## 0.13.0 — 2026-12-12
 
 ### Yeni (deneysel)
